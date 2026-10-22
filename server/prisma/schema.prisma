@@ -40,7 +40,9 @@ enum StockMovementType {
   RETURN_IN
   ADJUSTMENT_UP
   ADJUSTMENT_DOWN
+  DAMAGED_EXPIRED
 }
+
 
 enum PaymentMethod {
   CASH
@@ -195,6 +197,7 @@ model Product {
   lowStockThreshold Decimal           @default(5) @db.Decimal(12, 3)
   expiryDate        DateTime?
   batchNumber       String?
+  description       String?
   isActive          Boolean           @default(true)
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
@@ -206,10 +209,11 @@ model Product {
   purchaseItems     PurchaseItem[]
 
   @@unique([shopId, sku])
+  @@unique([shopId, barcode])
   @@index([shopId])
-  @@index([shopId, barcode])
   @@index([shopId, name])
 }
+
 
 model StockMovement {
   id              String            @id @default(uuid())

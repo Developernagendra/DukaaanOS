@@ -66,6 +66,43 @@ export const translations: Translations = {
   gstOptional: { en: 'GSTIN (Optional)', hi: 'GST नंबर (यदि हो तो)' },
   invoicePrefix: { en: 'Bill / Invoice Prefix', hi: 'बिल नंबर प्रीफिक्स (जैसे: INV-)' },
   finishSetup: { en: 'Go to Dashboard', hi: 'डैशबोर्ड पर जाएं' },
+
+  // Products & Inventory Module
+  productsTitle: { en: 'Products Catalog', hi: 'दुकान का सामान (Products)' },
+  productsSubtitle: { en: 'Manage inventory items, rates, barcodes and categories', hi: 'सामान की लिस्ट, खरीद-बिक्री रेट, बारकोड और कैटेगरी संभालें' },
+  addProduct: { en: 'Add Product', hi: '+ नया सामान जोड़ें' },
+  manageCategories: { en: 'Categories', hi: 'कैटेगरी प्रबंधित करें' },
+  searchPlaceholder: { en: 'Search by name, SKU or barcode...', hi: 'नाम, SKU या बारकोड से खोजें...' },
+  allCategories: { en: 'All Categories', hi: 'सभी कैटेगरी' },
+  allStatus: { en: 'All Status', hi: 'सभी स्टेटस' },
+  inStock: { en: 'In Stock', hi: 'स्टॉक में है' },
+  lowStock: { en: 'Low Stock', hi: 'कम स्टॉक (Low)' },
+  outOfStock: { en: 'Out of Stock', hi: 'स्टॉक खत्म (Empty)' },
+  archived: { en: 'Archived', hi: 'हटाया गया (Archived)' },
+
+  productName: { en: 'Product Name', hi: 'सामान का नाम' },
+  sku: { en: 'SKU Code', hi: 'SKU कोड' },
+  barcode: { en: 'Barcode', hi: 'बारकोड' },
+  category: { en: 'Category', hi: 'कैटेगरी' },
+  unit: { en: 'Unit', hi: 'इकाई (Unit)' },
+  purchasePrice: { en: 'Purchase Price (₹)', hi: 'खरीद रेट (₹)' },
+  sellingPrice: { en: 'Selling Price (₹)', hi: 'बिक्री रेट (₹)' },
+  currentStock: { en: 'Current Stock', hi: 'मौजूदा स्टॉक' },
+  openingStock: { en: 'Opening Stock', hi: 'शुरुआती स्टॉक' },
+  lowStockAlert: { en: 'Low Stock Alert Qty', hi: 'कम स्टॉक अलर्ट सीमा' },
+  valuation: { en: 'Stock Valuation (₹)', hi: 'कुल स्टॉक मूल्य (₹)' },
+  actions: { en: 'Actions', hi: 'कार्रवाई' },
+
+  inventoryTitle: { en: 'Inventory & Stock Management', hi: 'स्टॉक रजिस्टर व इन्वेंटरी' },
+  inventorySubtitle: { en: 'Track stock valuation, adjustments and ledger movement history', hi: 'स्टॉक का कुल मूल्य, माल की घट-बढ़ और पूरा हिसाब देखें' },
+  adjustStock: { en: 'Adjust Stock', hi: 'स्टॉक एडजस्ट करें' },
+  stockRegister: { en: 'Stock Register', hi: 'स्टॉक रजिस्टर' },
+  movementHistory: { en: 'Movement History', hi: 'स्टॉक हलचल का इतिहास' },
+  totalValuation: { en: 'Total Stock Valuation', hi: 'दुकान के माल का कुल मूल्य' },
+  totalItems: { en: 'Total Active Items', hi: 'कुल सक्रिय सामान' },
+  reason: { en: 'Reason for Adjustment', hi: 'स्टॉक बदलने का कारण' },
+  adjustmentType: { en: 'Adjustment Type', hi: 'एडजस्टमेंट का प्रकार' },
+
 };
 
 interface LanguageContextType {

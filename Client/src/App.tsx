@@ -8,11 +8,12 @@ import { Register } from './pages/Register.js';
 import { Onboarding } from './pages/Onboarding.js';
 import { Dashboard } from './pages/Dashboard.js';
 import { Settings } from './pages/Settings.js';
+import { Products } from './pages/Products.js';
+import { Inventory } from './pages/Inventory.js';
 import { ModulePlaceholder } from './pages/ModulePlaceholder.js';
+
 import {
   Receipt,
-  Package,
-  Layers,
   Users,
   BookOpen,
   ShoppingCart,
@@ -20,6 +21,7 @@ import {
   Wallet,
   BarChart3,
 } from 'lucide-react';
+
 
 export const App: React.FC = () => {
   return (
@@ -50,30 +52,9 @@ export const App: React.FC = () => {
                   />
                 }
               />
-              <Route
-                path="products"
-                element={
-                  <ModulePlaceholder
-                    title="Products Catalog"
-                    hindiTitle="सामान रजिस्टर"
-                    phase="Phase 2"
-                    description="Item catalog, barcodes, categories, purchase rates, selling rates, and batch expiry tracking."
-                    icon={Package}
-                  />
-                }
-              />
-              <Route
-                path="inventory"
-                element={
-                  <ModulePlaceholder
-                    title="Inventory & Stock Movement"
-                    hindiTitle="स्टॉक रजिस्टर"
-                    phase="Phase 2"
-                    description="Opening stock, low stock thresholds, stock-in/stock-out audit logs, and adjustments."
-                    icon={Layers}
-                  />
-                }
-              />
+              <Route path="products" element={<Products />} />
+              <Route path="inventory" element={<Inventory />} />
+
               <Route
                 path="customers"
                 element={
