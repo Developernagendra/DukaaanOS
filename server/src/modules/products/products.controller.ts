@@ -42,7 +42,7 @@ export async function createProduct(req: Request, res: Response) {
 export async function getProduct(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const productId = req.params.id;
+    const productId = req.params.id as string;
     const product = await productsService.getProductById(shop.id, productId);
     return sendSuccess(res, product, 'Product details retrieved');
   } catch (error: any) {
@@ -54,7 +54,7 @@ export async function updateProduct(req: Request, res: Response) {
   try {
     const shop = req.shop!;
     const user = req.user!;
-    const productId = req.params.id;
+    const productId = req.params.id as string;
     const parseResult = updateProductSchema.safeParse(req.body);
     if (!parseResult.success) {
       return sendError(res, 'Validation error', 400, parseResult.error.format());
@@ -71,7 +71,7 @@ export async function archiveProduct(req: Request, res: Response) {
   try {
     const shop = req.shop!;
     const user = req.user!;
-    const productId = req.params.id;
+    const productId = req.params.id as string;
     const result = await productsService.archiveProduct(shop.id, user.id, productId);
     return sendSuccess(res, result, result.message);
   } catch (error: any) {

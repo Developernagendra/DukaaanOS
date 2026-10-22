@@ -46,7 +46,7 @@ export async function createCustomer(req: Request, res: Response) {
 export async function getCustomer(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const customerId = req.params.id;
+    const customerId = req.params.id as string;
     const customer = await customersService.getCustomerById(shop.id, customerId);
     return sendSuccess(res, customer, 'Customer retrieved successfully');
   } catch (error: any) {
@@ -57,7 +57,7 @@ export async function getCustomer(req: Request, res: Response) {
 export async function updateCustomer(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const customerId = req.params.id;
+    const customerId = req.params.id as string;
     const parseResult = updateCustomerSchema.safeParse(req.body);
 
     if (!parseResult.success) {
@@ -74,7 +74,7 @@ export async function updateCustomer(req: Request, res: Response) {
 export async function getCustomerLedger(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const customerId = req.params.id;
+    const customerId = req.params.id as string;
     const query = {
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
@@ -90,7 +90,7 @@ export async function getCustomerLedger(req: Request, res: Response) {
 export async function getCustomerSales(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const customerId = req.params.id;
+    const customerId = req.params.id as string;
     const query = {
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
@@ -107,7 +107,7 @@ export async function recordCustomerPayment(req: Request, res: Response) {
   try {
     const shop = req.shop!;
     const user = req.user!;
-    const customerId = req.params.id;
+    const customerId = req.params.id as string;
     const parseResult = recordCustomerPaymentSchema.safeParse(req.body);
 
     if (!parseResult.success) {
@@ -144,7 +144,7 @@ export async function recordCustomerPayment(req: Request, res: Response) {
 export async function getCustomerPayments(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const customerId = req.params.id;
+    const customerId = req.params.id as string;
     const query = {
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
@@ -161,7 +161,7 @@ export async function createLedgerAdjustment(req: Request, res: Response) {
   try {
     const shop = req.shop!;
     const user = req.user!;
-    const customerId = req.params.id;
+    const customerId = req.params.id as string;
 
     // Authorization check: Only OWNER or MANAGER can adjust ledger
     const membership = req.membership!;

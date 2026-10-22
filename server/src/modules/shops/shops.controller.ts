@@ -36,7 +36,7 @@ export async function listShops(req: Request, res: Response) {
 
 export async function getShop(req: Request, res: Response) {
   try {
-    const shopId = req.params.id;
+    const shopId = req.params.id as string;
     const shop = await shopsService.getShopDetails(shopId);
     return sendSuccess(res, shop, 'Shop details retrieved');
   } catch (error: any) {
@@ -50,7 +50,7 @@ export async function updateShop(req: Request, res: Response) {
       return sendError(res, 'Unauthorized', 401);
     }
 
-    const shopId = req.params.id;
+    const shopId = req.params.id as string;
     const parseResult = updateShopSchema.safeParse(req.body);
     if (!parseResult.success) {
       return sendError(res, 'Validation error', 400, parseResult.error.format());
@@ -65,7 +65,7 @@ export async function updateShop(req: Request, res: Response) {
 
 export async function listMembers(req: Request, res: Response) {
   try {
-    const shopId = req.params.id;
+    const shopId = req.params.id as string;
     const members = await shopsService.listShopMembers(shopId);
     return sendSuccess(res, members, 'Staff list retrieved');
   } catch (error: any) {
@@ -79,7 +79,7 @@ export async function addStaff(req: Request, res: Response) {
       return sendError(res, 'Unauthorized', 401);
     }
 
-    const shopId = req.params.id;
+    const shopId = req.params.id as string;
     const parseResult = addStaffSchema.safeParse(req.body);
     if (!parseResult.success) {
       return sendError(res, 'Validation error', 400, parseResult.error.format());
@@ -94,7 +94,7 @@ export async function addStaff(req: Request, res: Response) {
 
 export async function getDashboardStats(req: Request, res: Response) {
   try {
-    const shopId = req.params.id;
+    const shopId = req.params.id as string;
     const stats = await shopsService.getShopDashboardStats(shopId);
     return sendSuccess(res, stats, 'Dashboard stats retrieved');
   } catch (error: any) {

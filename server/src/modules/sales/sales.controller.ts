@@ -73,7 +73,7 @@ export async function listSales(req: Request, res: Response) {
 export async function getSale(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const saleId = req.params.id;
+    const saleId = req.params.id as string;
     const sale = await salesService.getSaleById(shop.id, saleId);
     return sendSuccess(res, sale, 'Sale retrieved');
   } catch (error: any) {
@@ -84,7 +84,7 @@ export async function getSale(req: Request, res: Response) {
 export async function getReceipt(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const saleId = req.params.id;
+    const saleId = req.params.id as string;
     const receipt = await salesService.getSaleReceipt(shop.id, saleId);
     return sendSuccess(res, receipt, 'Receipt data retrieved');
   } catch (error: any) {
@@ -96,7 +96,7 @@ export async function cancelSale(req: Request, res: Response) {
   try {
     const shop = req.shop!;
     const user = req.user!;
-    const saleId = req.params.id;
+    const saleId = req.params.id as string;
     const parseResult = cancelSaleSchema.safeParse(req.body);
 
     if (!parseResult.success) {

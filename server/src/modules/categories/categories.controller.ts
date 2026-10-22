@@ -31,7 +31,7 @@ export async function createCategory(req: Request, res: Response) {
 export async function updateCategory(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const categoryId = req.params.id;
+    const categoryId = req.params.id as string;
     const parseResult = updateCategorySchema.safeParse(req.body);
     if (!parseResult.success) {
       return sendError(res, 'Validation error', 400, parseResult.error.format());
@@ -47,7 +47,7 @@ export async function updateCategory(req: Request, res: Response) {
 export async function deleteCategory(req: Request, res: Response) {
   try {
     const shop = req.shop!;
-    const categoryId = req.params.id;
+    const categoryId = req.params.id as string;
     const result = await categoriesService.deleteCategory(shop.id, categoryId);
     return sendSuccess(res, result, result.message);
   } catch (error: any) {
