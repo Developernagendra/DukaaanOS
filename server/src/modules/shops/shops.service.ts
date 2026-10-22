@@ -291,6 +291,7 @@ export async function getShopDashboardStats(shopId: string) {
     prisma.sale.aggregate({
       where: {
         shopId,
+        status: 'COMPLETED',
         createdAt: {
           gte: todayStart,
           lte: todayEnd,

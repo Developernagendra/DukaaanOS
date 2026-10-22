@@ -10,8 +10,11 @@ import { shopsRouter } from './modules/shops/shops.routes.js';
 import { categoriesRouter } from './modules/categories/categories.routes.js';
 import { productsRouter } from './modules/products/products.routes.js';
 import { inventoryRouter } from './modules/inventory/inventory.routes.js';
+import { salesRouter } from './modules/sales/sales.routes.js';
+import { posRouter } from './modules/pos/pos.routes.js';
 
 export const app = express();
+
 
 
 app.use(helmet());
@@ -59,8 +62,11 @@ app.use('/api/v1/shops', shopsRouter);
 app.use('/api/v1/categories', categoriesRouter);
 app.use('/api/v1/products', productsRouter);
 app.use('/api/v1/inventory', inventoryRouter);
+app.use('/api/v1/sales', salesRouter);
+app.use('/api/v1/pos', posRouter);
 
 // 404 Fallback
+
 
 app.use((req: Request, res: Response) => {
   return sendError(res, `Route not found: ${req.method} ${req.originalUrl}`, 404);

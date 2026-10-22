@@ -10,10 +10,11 @@ import { Dashboard } from './pages/Dashboard.js';
 import { Settings } from './pages/Settings.js';
 import { Products } from './pages/Products.js';
 import { Inventory } from './pages/Inventory.js';
+import { POS } from './pages/POS.js';
+import { Sales } from './pages/Sales.js';
 import { ModulePlaceholder } from './pages/ModulePlaceholder.js';
 
 import {
-  Receipt,
   Users,
   BookOpen,
   ShoppingCart,
@@ -39,19 +40,10 @@ export const App: React.FC = () => {
               <Route index element={<Dashboard />} />
               <Route path="settings" element={<Settings />} />
 
-              {/* Module Placeholders mapped to upcoming phases */}
-              <Route
-                path="pos"
-                element={
-                  <ModulePlaceholder
-                    title="POS Billing Counter"
-                    hindiTitle="बिलिंग काउंटर"
-                    phase="Phase 3"
-                    description="High-speed barcode scanner billing, cart management, instant cash/UPI split payments, and thermal printer invoice generation."
-                    icon={Receipt}
-                  />
-                }
-              />
+              {/* POS & Sales Module (Phase 3) */}
+              <Route path="pos" element={<POS />} />
+              <Route path="sales" element={<Sales />} />
+
               <Route path="products" element={<Products />} />
               <Route path="inventory" element={<Inventory />} />
 

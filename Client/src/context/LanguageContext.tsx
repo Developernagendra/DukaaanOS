@@ -33,6 +33,7 @@ export const translations: Translations = {
   navExpenses: { en: 'Expenses', hi: 'दुकान के खर्चे' },
   navReports: { en: 'Reports', hi: 'मुनाफा व रिपोर्ट' },
   navStaff: { en: 'Staff & Roles', hi: 'स्टाफ व कर्मचारी' },
+  navSales: { en: 'Sales History', hi: 'बिक्री का इतिहास' },
   navSettings: { en: 'Shop Settings', hi: 'दुकान सेटिंग्स' },
 
   // Auth & Onboarding
@@ -102,6 +103,32 @@ export const translations: Translations = {
   totalItems: { en: 'Total Active Items', hi: 'कुल सक्रिय सामान' },
   reason: { en: 'Reason for Adjustment', hi: 'स्टॉक बदलने का कारण' },
   adjustmentType: { en: 'Adjustment Type', hi: 'एडजस्टमेंट का प्रकार' },
+
+  // Phase 3: POS Billing & Sales
+  posTitle: { en: 'POS Billing Counter', hi: 'बिलिंग काउंटर (POS)' },
+  posSubtitle: { en: 'Fast checkout, barcode scan & thermal invoice printing', hi: 'तेज़ बिलिंग, बारकोड स्कैनिंग और रसीद प्रिंटिंग' },
+  cart: { en: 'Current Cart', hi: 'ग्राहक की टोकरी (Cart)' },
+  emptyCart: { en: 'Cart is empty. Scan barcode or tap items to add.', hi: 'टोकरी खाली है। बारकोड स्कैन करें या सामान पर क्लिक करें।' },
+  clearCart: { en: 'Clear Cart', hi: 'टोकरी खाली करें' },
+  subtotal: { en: 'Subtotal', hi: 'कुल सामान मूल्य' },
+  discount: { en: 'Discount', hi: 'छूट (Discount)' },
+  tax: { en: 'Tax / GST', hi: 'टैक्स / GST' },
+  grandTotal: { en: 'Grand Total', hi: 'कुल देय राशि' },
+  checkoutButton: { en: 'Checkout & Pay', hi: 'बिल बनाएं व भुगतान लें' },
+  paymentMethod: { en: 'Payment Method', hi: 'भुगतान का माध्यम' },
+  cash: { en: 'Cash', hi: 'नकद (Cash)' },
+  upi: { en: 'UPI (QR Code)', hi: 'UPI (QR कोड)' },
+  split: { en: 'Split Payment', hi: 'अलग-अलग (Split)' },
+  card: { en: 'Card', hi: 'कार्ड (Card)' },
+  tenderedCash: { en: 'Cash Tendered', hi: 'ग्राहक से मिले रुपये' },
+  changeDue: { en: 'Change to Return', hi: 'वापस देने वाले रुपये' },
+  printReceipt: { en: 'Print Receipt', hi: 'पर्ची निकालें (Print)' },
+  salesTitle: { en: 'Sales & Invoices History', hi: 'बिक्री व बिलों का इतिहास' },
+  salesSubtitle: { en: 'Review completed bills, print duplicate receipts or cancel sales', hi: 'काटे गए बिल देखें, दोबारा रसीद निकालें या बिल रद्द करें' },
+  invoiceNumber: { en: 'Invoice #', hi: 'बिल नंबर' },
+  cashier: { en: 'Cashier / Staff', hi: 'बिल काटने वाला' },
+  cancelSale: { en: 'Cancel Sale', hi: 'बिल रद्द करें' },
+
 
 };
 

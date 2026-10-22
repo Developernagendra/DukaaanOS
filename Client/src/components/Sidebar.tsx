@@ -13,6 +13,7 @@ import {
   BarChart3,
   UserCheck,
   Settings,
+  History,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext.js';
 
@@ -22,6 +23,7 @@ export const Sidebar: React.FC = () => {
   const navItems = [
     { to: '/', label: t('navDashboard'), icon: LayoutDashboard },
     { to: '/pos', label: t('navPOS'), icon: Receipt, highlight: true },
+    { to: '/sales', label: t('navSales'), icon: History },
     { to: '/products', label: t('navProducts'), icon: Package },
     { to: '/inventory', label: t('navInventory'), icon: Layers },
     { to: '/customers', label: t('navCustomers'), icon: Users },
