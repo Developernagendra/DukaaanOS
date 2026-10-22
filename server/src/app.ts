@@ -12,6 +12,7 @@ import { productsRouter } from './modules/products/products.routes.js';
 import { inventoryRouter } from './modules/inventory/inventory.routes.js';
 import { salesRouter } from './modules/sales/sales.routes.js';
 import { posRouter } from './modules/pos/pos.routes.js';
+import { customersRouter, khataRouter } from './modules/customers/customers.routes.js';
 
 export const app = express();
 
@@ -64,6 +65,8 @@ app.use('/api/v1/products', productsRouter);
 app.use('/api/v1/inventory', inventoryRouter);
 app.use('/api/v1/sales', salesRouter);
 app.use('/api/v1/pos', posRouter);
+app.use('/api/v1/customers', customersRouter);
+app.use('/api/v1/khata', khataRouter);
 
 // 404 Fallback
 

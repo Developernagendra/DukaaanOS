@@ -10,8 +10,10 @@ export function requireShopAccess(allowedRoles?: Role[]) {
         return sendError(res, 'Authentication required before verifying shop access.', 401);
       }
 
-      // Shop ID can come from route params (:shopId or :id for /shops/:id) or request header
-      const shopId = (req.params.shopId || req.params.id || req.headers['x-shop-id']) as string | undefined;
+      // Shop ID can come from request header, route params (:shopId), or :id on /shops routes
+      const shopId = (req.headers['x-shop-id'] ||
+        req.params.shopId ||
+        (req.baseUrl.includes('/shops') ? req.params.id : undefined)) as string | undefined;
 
       if (!shopId) {
         return sendError(res, 'Shop ID is required for tenant context.', 400);
@@ -60,6 +62,7 @@ export function requireShopAccess(allowedRoles?: Role[]) {
 
       req.shop = membership.shop;
       req.shopMember = membership;
+      req.membership = membership;
       req.activeRole = membership.role;
       return next();
     } catch (error) {

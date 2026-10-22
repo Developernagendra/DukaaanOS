@@ -13,9 +13,13 @@ import {
   Split,
   X,
   RefreshCw,
+  User,
+  UserPlus,
+  BookOpen,
 } from 'lucide-react';
 import { apiRequest } from '../services/api.js';
 import { ReceiptModal, ReceiptData } from '../components/ReceiptModal.js';
+import { Customer, CustomerModal } from '../components/CustomerModal.js';
 
 interface Category {
   id: string;
@@ -62,12 +66,21 @@ export const POS: React.FC = () => {
   const [checkoutSubmitting, setCheckoutSubmitting] = useState<boolean>(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
+  // Customer State (Phase 4)
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [customerSearchQuery, setCustomerSearchQuery] = useState<string>('');
+  const [customerDropdownOpen, setCustomerDropdownOpen] = useState<boolean>(false);
+  const [customerResults, setCustomerResults] = useState<Customer[]>([]);
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState<boolean>(false);
+
   // Payment State
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI' | 'SPLIT'>('CASH');
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI' | 'SPLIT' | 'CREDIT'>('CASH');
   const [cashTendered, setCashTendered] = useState<string>('');
   const [upiRefNumber, setUpiRefNumber] = useState<string>('');
   const [splitCashAmount, setSplitCashAmount] = useState<string>('');
   const [splitUpiAmount, setSplitUpiAmount] = useState<string>('');
+  const [creditUpfrontPaid, setCreditUpfrontPaid] = useState<string>('');
+  const [creditUpfrontMethod, setCreditUpfrontMethod] = useState<'CASH' | 'UPI'>('CASH');
   const [saleNotes, setSaleNotes] = useState<string>('');
 
   // Receipt Modal State
@@ -116,6 +129,25 @@ export const POS: React.FC = () => {
     }, 250);
     return () => clearTimeout(timer);
   }, [selectedCategory, searchQuery]);
+
+  // Debounced Customer Search for linking customers to cart
+  useEffect(() => {
+    if (!customerDropdownOpen) return;
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams();
+        if (customerSearchQuery.trim()) params.append('search', customerSearchQuery.trim());
+        params.append('limit', '8');
+        const res = await apiRequest<{ items?: Customer[]; customers?: Customer[] }>(
+          `/customers?${params.toString()}`
+        );
+        setCustomerResults(res.items || res.customers || []);
+      } catch (err) {
+        console.error('Customer search error', err);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [customerSearchQuery, customerDropdownOpen]);
 
   // Global Keyboard shortcuts
   useEffect(() => {
@@ -308,6 +340,8 @@ export const POS: React.FC = () => {
     setCheckoutError(null);
 
     // Validation
+    const upfrontNum = parseFloat(creditUpfrontPaid) || 0;
+
     if (paymentMethod === 'CASH' && tenderedNum < grandTotal) {
       setCheckoutError(`Tendered cash (₹${tenderedNum}) is less than grand total (₹${grandTotal})`);
       return;
@@ -318,6 +352,17 @@ export const POS: React.FC = () => {
         `Split payments must equal ₹${grandTotal}. Current sum is ₹${splitTotal} (difference: ₹${splitDifference})`
       );
       return;
+    }
+
+    if (paymentMethod === 'CREDIT') {
+      if (!selectedCustomer) {
+        setCheckoutError('Please link or add a customer for Credit / Udhaar sale.');
+        return;
+      }
+      if (upfrontNum >= grandTotal) {
+        setCheckoutError('Upfront payment equals total amount. Please select CASH or UPI payment method instead.');
+        return;
+      }
     }
 
     try {
@@ -337,6 +382,10 @@ export const POS: React.FC = () => {
         paymentMethod,
         notes: saleNotes.trim() || undefined,
       };
+
+      if (selectedCustomer) {
+        payload.customerId = selectedCustomer.id;
+      }
 
       if (paymentMethod === 'CASH') {
         payload.payments = [
@@ -366,6 +415,17 @@ export const POS: React.FC = () => {
             referenceNumber: upiRefNumber.trim() || undefined,
           },
         ];
+      } else if (paymentMethod === 'CREDIT') {
+        payload.payments =
+          upfrontNum > 0
+            ? [
+                {
+                  amount: upfrontNum,
+                  method: creditUpfrontMethod,
+                  referenceNumber: upiRefNumber.trim() || undefined,
+                },
+              ]
+            : [];
       }
 
       // Generate a unique idempotency key for this sale submission
@@ -593,6 +653,130 @@ export const POS: React.FC = () => {
             </button>
           )}
         </div>
+
+        {/* CUSTOMER SELECTION BAR (PHASE 4) */}
+        {selectedCustomer ? (
+          <div className="p-3 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between">
+            <div className="flex items-center space-x-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold text-xs flex-shrink-0">
+                {selectedCustomer.name.charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center space-x-1.5">
+                  <span className="text-xs font-bold text-white truncate">{selectedCustomer.name}</span>
+                  <span className="text-[10px] text-slate-400 font-mono">({selectedCustomer.phone})</span>
+                </div>
+                <div className="flex items-center space-x-2 text-[10px]">
+                  <span className="text-slate-400">
+                    Udhaar:{' '}
+                    <strong className={Number(selectedCustomer.currentBalance) > 0 ? 'text-rose-400' : 'text-emerald-400'}>
+                      ₹{Number(selectedCustomer.currentBalance).toFixed(2)}
+                    </strong>
+                  </span>
+                  {Number(selectedCustomer.creditLimit) > 0 && (
+                    <span className="text-slate-500">
+                      Limit: ₹{Number(selectedCustomer.creditLimit).toFixed(2)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => setSelectedCustomer(null)}
+              className="p-1 text-slate-500 hover:text-white hover:bg-slate-800 rounded transition-colors"
+              title="Switch to Walk-in"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="relative p-2.5 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between text-xs">
+            <div className="flex items-center space-x-2 text-slate-400">
+              <User className="w-4 h-4 text-slate-500" />
+              <span className="text-[11px]">Walk-in Customer (नकदी)</span>
+            </div>
+            <div className="flex items-center space-x-1.5">
+              <button
+                type="button"
+                onClick={() => setCustomerDropdownOpen(!customerDropdownOpen)}
+                className="px-2 py-1 bg-slate-800 hover:bg-slate-750 text-slate-300 rounded-lg text-[11px] font-medium border border-slate-700 transition-colors"
+              >
+                Link Customer
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCustomerModalOpen(true)}
+                className="p-1 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-lg text-[11px] font-medium transition-colors"
+                title="Add New Customer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Inline Customer Search Dropdown */}
+            {customerDropdownOpen && (
+              <div className="absolute top-full left-0 right-0 z-30 bg-slate-900 border border-slate-700 rounded-b-xl shadow-2xl p-3 space-y-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={customerSearchQuery}
+                    onChange={(e) => setCustomerSearchQuery(e.target.value)}
+                    placeholder="Search name or 10-digit mobile..."
+                    className="w-full pl-8 pr-3 py-1.5 bg-slate-950 border border-slate-750 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="max-h-48 overflow-y-auto space-y-1">
+                  {customerResults.length === 0 ? (
+                    <div className="text-center py-3 text-slate-500 text-[11px]">
+                      No customers found.{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerDropdownOpen(false);
+                          setIsCustomerModalOpen(true);
+                        }}
+                        className="text-emerald-400 underline font-semibold ml-1"
+                      >
+                        + Create New
+                      </button>
+                    </div>
+                  ) : (
+                    customerResults.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCustomer(c);
+                          setCustomerDropdownOpen(false);
+                          setCustomerSearchQuery('');
+                        }}
+                        className="w-full p-2 text-left hover:bg-slate-800 rounded-lg flex items-center justify-between text-xs transition-colors"
+                      >
+                        <div>
+                          <div className="font-semibold text-white">{c.name}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">{c.phone}</div>
+                        </div>
+                        <div className="text-right">
+                          <div
+                            className={`font-bold ${
+                              Number(c.currentBalance) > 0 ? 'text-rose-400' : 'text-emerald-400'
+                            }`}
+                          >
+                            ₹{Number(c.currentBalance).toFixed(2)}
+                          </div>
+                          <span className="text-[10px] text-slate-500">Balance</span>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Cart Items List */}
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
@@ -824,7 +1008,7 @@ export const POS: React.FC = () => {
                 <label className="text-xs font-semibold text-slate-300 block mb-2">
                   Select Payment Method / भुगतान का माध्यम
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('CASH')}
@@ -866,6 +1050,22 @@ export const POS: React.FC = () => {
                   >
                     <Split className="w-5 h-5" />
                     <span className="text-xs font-bold">SPLIT (दोनों)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod('CREDIT');
+                      setCreditUpfrontPaid('');
+                    }}
+                    className={`py-3 px-2 rounded-xl border flex flex-col items-center space-y-1 transition-all ${
+                      paymentMethod === 'CREDIT'
+                        ? 'bg-rose-600 text-white border-rose-500 shadow-md shadow-rose-900/30'
+                        : 'bg-slate-950 text-slate-400 border-slate-800 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <BookOpen className="w-5 h-5" />
+                    <span className="text-xs font-bold">UDHAAR (उधार)</span>
                   </button>
                 </div>
               </div>
@@ -1005,6 +1205,122 @@ export const POS: React.FC = () => {
                 </div>
               )}
 
+              {paymentMethod === 'CREDIT' && (
+                <div className="space-y-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
+                  {!selectedCustomer ? (
+                    <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-start space-x-2 text-amber-300 text-xs">
+                      <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-400" />
+                      <div>
+                        <span className="font-bold">No Customer Linked! (ग्राहक नहीं चुना)</span>
+                        <p className="mt-0.5 text-slate-400">
+                          Please close this dialog and link or add a customer in the cart first to record an Udhaar / credit sale.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Customer summary */}
+                      <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-xs">
+                        <div>
+                          <span className="text-slate-400">Customer: </span>
+                          <span className="font-bold text-white">{selectedCustomer.name}</span>
+                          <span className="text-slate-500 font-mono ml-1">({selectedCustomer.phone})</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-slate-400">Current Udhaar: </span>
+                          <span className="font-bold text-rose-400">
+                            ₹{Number(selectedCustomer.currentBalance).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Credit limit warning if exceeded */}
+                      {Number(selectedCustomer.creditLimit) > 0 &&
+                        Number(selectedCustomer.currentBalance) +
+                          (grandTotal - (parseFloat(creditUpfrontPaid) || 0)) >
+                          Number(selectedCustomer.creditLimit) && (
+                          <div className="p-2.5 bg-rose-500/10 border border-rose-500/30 rounded-lg text-rose-300 text-xs flex items-center space-x-2">
+                            <AlertTriangle className="w-4 h-4 flex-shrink-0 text-rose-400" />
+                            <span>
+                              Warning: Customer credit limit of ₹
+                              {Number(selectedCustomer.creditLimit).toFixed(2)} will be exceeded!
+                            </span>
+                          </div>
+                        )}
+
+                      {/* Optional upfront payment */}
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label className="text-xs text-slate-400 block mb-1">
+                            Upfront Paid Now (जमा रकम):
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">
+                              ₹
+                            </span>
+                            <input
+                              type="number"
+                              min="0"
+                              max={grandTotal - 1}
+                              step="0.01"
+                              value={creditUpfrontPaid}
+                              onChange={(e) => setCreditUpfrontPaid(e.target.value)}
+                              placeholder="0.00 (Full Udhaar)"
+                              className="w-full pl-6 pr-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-bold focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs text-slate-400 block mb-1">Upfront Method:</label>
+                          <select
+                            value={creditUpfrontMethod}
+                            onChange={(e) => setCreditUpfrontMethod(e.target.value as any)}
+                            className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value="CASH">CASH (नकद)</option>
+                            <option value="UPI">UPI (QR)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {creditUpfrontMethod === 'UPI' && parseFloat(creditUpfrontPaid) > 0 && (
+                        <div>
+                          <label className="text-xs text-slate-400 block mb-1">UPI Ref / UTR:</label>
+                          <input
+                            type="text"
+                            value={upiRefNumber}
+                            onChange={(e) => setUpiRefNumber(e.target.value)}
+                            placeholder="UTR Number"
+                            className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                      )}
+
+                      {/* Calculation Summary */}
+                      <div className="pt-2 border-t border-slate-800 space-y-1 text-xs">
+                        <div className="flex justify-between text-slate-400">
+                          <span>Total Bill:</span>
+                          <span className="text-white">₹{grandTotal.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between text-slate-400">
+                          <span>Upfront Paid:</span>
+                          <span className="text-emerald-400">
+                            ₹{(parseFloat(creditUpfrontPaid) || 0).toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between font-bold text-sm pt-1 border-t border-dashed border-slate-800">
+                          <span className="text-rose-400">Added to Udhaar Khata:</span>
+                          <span className="text-rose-400">
+                            ₹{Math.max(0, grandTotal - (parseFloat(creditUpfrontPaid) || 0)).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
               {/* Optional Notes */}
               <div>
                 <label className="text-xs text-slate-400 block mb-1">
@@ -1056,6 +1372,16 @@ export const POS: React.FC = () => {
         isOpen={isReceiptOpen}
         onClose={() => setIsReceiptOpen(false)}
         receiptData={completedReceiptData}
+      />
+
+      {/* QUICK ADD CUSTOMER MODAL */}
+      <CustomerModal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        onSuccess={(newCust) => {
+          setSelectedCustomer(newCust);
+          setIsCustomerModalOpen(false);
+        }}
       />
     </div>
   );

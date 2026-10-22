@@ -28,7 +28,14 @@ export interface ReceiptData {
     status: 'COMPLETED' | 'CANCELLED';
     cancellationReason?: string | null;
     notes?: string | null;
+    paidAmount?: number;
+    dueAmount?: number;
     createdAt: string;
+    customer?: {
+      id: string;
+      name: string;
+      phone: string;
+    } | null;
     createdByUser?: {
       id: string;
       name: string;
@@ -275,6 +282,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     STAFF: {data.sale.createdByUser?.name || 'Cashier'}
                   </span>
                 </div>
+                {data.sale.customer && (
+                  <div className="flex justify-between text-[11px] text-slate-800 font-semibold pt-1 border-t border-dotted border-slate-200">
+                    <span>CUSTOMER: {data.sale.customer.name}</span>
+                    <span>Ph: {data.sale.customer.phone}</span>
+                  </div>
+                )}
                 {data.sale.status === 'CANCELLED' && (
                   <div className="mt-2 py-1 bg-red-100 text-red-800 font-sans font-bold text-xs rounded border border-red-300 uppercase">
                     *** SALE CANCELLED / बिल रद्द ***
@@ -380,7 +393,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     <span className="font-bold">{formatCurrency(data.sale.totalAmount)}</span>
                   </div>
                 )}
-                <div className="text-[10px] text-emerald-800 font-bold mt-1">
+                <div className="flex justify-between text-[11px] font-bold mt-1.5 pt-1.5 border-t border-dotted border-slate-300">
+                  <span className="text-emerald-800">PAID: {formatCurrency(data.sale.paidAmount || (data.sale.totalAmount - (data.sale.dueAmount || 0)))}</span>
+                  {Number(data.sale.dueAmount || 0) > 0 && (
+                    <span className="text-rose-600">UDHAAR DUE: {formatCurrency(data.sale.dueAmount || 0)}</span>
+                  )}
+                </div>
+                <div className="text-[10px] text-slate-500 font-bold mt-1">
                   STATUS: {data.sale.paymentStatus}
                 </div>
               </div>

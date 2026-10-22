@@ -129,7 +129,23 @@ export const translations: Translations = {
   cashier: { en: 'Cashier / Staff', hi: 'बिल काटने वाला' },
   cancelSale: { en: 'Cancel Sale', hi: 'बिल रद्द करें' },
 
-
+  // Phase 4: Customers & Udhaar Khata
+  customersTitle: { en: 'Customers Directory', hi: 'ग्राहक सूची (Customers)' },
+  customersSubtitle: { en: 'Manage customer profiles, credit limits and outstanding balances', hi: 'ग्राहकों के खाते, मोबाइल नंबर, उधारी सीमा और खरीदारी का इतिहास' },
+  addCustomer: { en: 'Add Customer', hi: 'नया ग्राहक जोड़ें' },
+  editCustomer: { en: 'Edit Customer', hi: 'ग्राहक जानकारी बदलें' },
+  khataTitle: { en: 'Udhaar Khata Ledger', hi: 'उधार खाता (Digital Khata)' },
+  khataSubtitle: { en: 'Track total market credit, collect payments and inspect append-only ledger audit trail', hi: 'बाज़ार की कुल उधारी, वसूली का हिसाब और ग्राहक का पक्का खाता' },
+  recordPayment: { en: 'Record Payment', hi: 'जमा करें / वसूली लें' },
+  currentBalance: { en: 'Outstanding Balance', hi: 'बकाया उधारी (₹)' },
+  creditLimit: { en: 'Credit Limit', hi: 'उधारी सीमा (₹)' },
+  openingBalance: { en: 'Opening Udhaar Balance', hi: 'पुरानी उधारी (Opening Balance)' },
+  paymentHistory: { en: 'Payment History', hi: 'भुगतान का इतिहास' },
+  ledgerHistory: { en: 'Ledger Transactions', hi: 'खाते का विवरण' },
+  creditSale: { en: 'Credit Sale (Udhaar)', hi: 'उधार सामान दिया' },
+  paymentReceived: { en: 'Payment Received', hi: 'रुपये जमा हुए' },
+  balanceDue: { en: 'Balance Due', hi: 'बाकी रकम' },
+  settled: { en: 'No Due / Settled', hi: 'कोई बकाया नहीं' },
 };
 
 interface LanguageContextType {

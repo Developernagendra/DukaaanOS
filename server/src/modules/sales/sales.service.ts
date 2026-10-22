@@ -174,7 +174,8 @@ export async function createSale(
 
   const grandTotal = roundPaise(Math.max(0, taxableSubtotal + billTaxAmount));
 
-  // 4. Payment Reconciliation Validation
+  // 4. Payment & Credit Reconciliation Validation
+  let totalPaid = 0;
   let paymentRecords: Array<{
     method: PaymentMethod;
     amount: number;
@@ -183,15 +184,9 @@ export async function createSale(
   }> = [];
 
   if (input.payments && input.payments.length > 0) {
-    const totalPaid = roundPaise(
+    totalPaid = roundPaise(
       input.payments.reduce((acc, p) => acc + Number(p.amount), 0)
     );
-
-    if (Math.abs(totalPaid - grandTotal) > 0.05) {
-      throw new Error(
-        `Payment amount mismatch. Total payable: ₹${grandTotal.toFixed(2)}, Recorded payments total: ₹${totalPaid.toFixed(2)}.`
-      );
-    }
 
     paymentRecords = input.payments.map((p) => ({
       method: p.method,
@@ -199,8 +194,8 @@ export async function createSale(
       referenceNumber: p.referenceNumber || null,
       notes: p.notes || null,
     }));
-  } else {
-    // Single payment defaulting to selected payment method
+  } else if (input.paymentMethod !== 'CREDIT') {
+    totalPaid = grandTotal;
     paymentRecords = [
       {
         method: input.paymentMethod,
@@ -211,9 +206,54 @@ export async function createSale(
     ];
   }
 
+  const dueAmount = roundPaise(Math.max(0, grandTotal - totalPaid));
+  let paymentStatus: 'PAID' | 'PARTIAL' | 'UNPAID' = 'PAID';
+
+  if (dueAmount > 0) {
+    // Ordinary cash/UPI/card sales cannot silently convert to credit without explicit CREDIT payment method
+    const isExplicitCredit =
+      input.paymentMethod === 'CREDIT' ||
+      (input.payments && input.payments.some((p) => p.method === 'CREDIT'));
+
+    if (!isExplicitCredit) {
+      throw new Error(
+        `Payment amount mismatch. Total payable: ₹${grandTotal.toFixed(2)}, Recorded payments total: ₹${totalPaid.toFixed(2)}.`
+      );
+    }
+
+    if (!input.customerId) {
+      throw new Error('A customer must be selected to record a credit (Udhaar) sale.');
+    }
+    paymentStatus = totalPaid > 0 ? 'PARTIAL' : 'UNPAID';
+  } else if (totalPaid > grandTotal + 0.05) {
+    throw new Error(
+      `Payment amount mismatch. Total payable: ₹${grandTotal.toFixed(2)}, Recorded payments total: ₹${totalPaid.toFixed(2)}.`
+    );
+  }
+
   // 5. Atomic Checkout Database Transaction
   const createdSaleResult = await prisma.$transaction(
     async (tx) => {
+      // Validate customer & credit limit if credit is involved
+      if (dueAmount > 0 && input.customerId) {
+        const customer = await tx.customer.findFirst({
+          where: { id: input.customerId, shopId },
+        });
+
+        if (!customer) {
+          throw new Error('Customer not found in this shop.');
+        }
+
+        const balanceBefore = Number(customer.currentBalance);
+        const balanceAfter = roundPaise(balanceBefore + dueAmount);
+
+        if (customer.creditLimit && balanceAfter > Number(customer.creditLimit)) {
+          throw new Error(
+            `Credit limit of ₹${Number(customer.creditLimit).toFixed(2)} exceeded for ${customer.name}. New outstanding balance would be ₹${balanceAfter.toFixed(2)}.`
+          );
+        }
+      }
+
       // Fetch shop and generate sequential invoice number atomically
       const shop = await tx.shop.findUnique({
         where: { id: shopId },
@@ -245,7 +285,9 @@ export async function createSale(
           taxRate: billTaxRate,
           taxAmount: billTaxAmount,
           totalAmount: grandTotal,
-          paymentStatus: 'PAID',
+          paidAmount: totalPaid,
+          dueAmount: dueAmount,
+          paymentStatus: paymentStatus,
           paymentMethod: input.paymentMethod,
           status: 'COMPLETED',
           notes: input.notes || null,
@@ -268,6 +310,7 @@ export async function createSale(
           payments: {
             create: paymentRecords.map((p) => ({
               shopId,
+              customerId: input.customerId || null,
               amount: p.amount,
               method: p.method,
               referenceNumber: p.referenceNumber,
@@ -287,6 +330,38 @@ export async function createSale(
           },
         },
       });
+
+      // Update customer balance & create CustomerLedgerEntry if credit is involved
+      if (dueAmount > 0 && input.customerId) {
+        const customer = await tx.customer.findUnique({
+          where: { id: input.customerId },
+        });
+
+        if (customer) {
+          const balanceBefore = Number(customer.currentBalance);
+          const balanceAfter = roundPaise(balanceBefore + dueAmount);
+
+          await tx.customer.update({
+            where: { id: customer.id },
+            data: { currentBalance: balanceAfter },
+          });
+
+          await tx.customerLedgerEntry.create({
+            data: {
+              shopId,
+              customerId: customer.id,
+              type: 'CREDIT_SALE',
+              amount: dueAmount,
+              balanceBefore,
+              balanceAfter,
+              referenceType: 'SALE',
+              referenceId: sale.id,
+              notes: `Credit invoice #${invoiceNumber}`,
+              createdByUserId: userId,
+            },
+          });
+        }
+      }
 
       // 6. Atomically deduct inventory & record StockMovement for each item
       for (const item of input.items) {
@@ -561,7 +636,40 @@ export async function cancelSale(
       }
     }
 
-    // 3. Audit log
+    // 3. Reverse customer credit in ledger if sale had outstanding credit
+    if (sale.customerId && Number(sale.dueAmount) > 0) {
+      const customer = await tx.customer.findUnique({
+        where: { id: sale.customerId },
+      });
+
+      if (customer) {
+        const balanceBefore = Number(customer.currentBalance);
+        const creditReversed = Number(sale.dueAmount);
+        const balanceAfter = roundPaise(Math.max(0, balanceBefore - creditReversed));
+
+        await tx.customer.update({
+          where: { id: customer.id },
+          data: { currentBalance: balanceAfter },
+        });
+
+        await tx.customerLedgerEntry.create({
+          data: {
+            shopId,
+            customerId: customer.id,
+            type: 'RETURN_CREDIT',
+            amount: creditReversed,
+            balanceBefore,
+            balanceAfter,
+            referenceType: 'SALE_CANCEL',
+            referenceId: sale.id,
+            notes: `Credit reversed for cancelled invoice #${sale.invoiceNumber}: ${reason.trim()}`,
+            createdByUserId: userId,
+          },
+        });
+      }
+    }
+
+    // 4. Audit log
     await tx.auditLog.create({
       data: {
         shopId,

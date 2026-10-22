@@ -12,11 +12,11 @@ import { Products } from './pages/Products.js';
 import { Inventory } from './pages/Inventory.js';
 import { POS } from './pages/POS.js';
 import { Sales } from './pages/Sales.js';
+import { Customers } from './pages/Customers.js';
+import { Khata } from './pages/Khata.js';
 import { ModulePlaceholder } from './pages/ModulePlaceholder.js';
 
 import {
-  Users,
-  BookOpen,
   ShoppingCart,
   Truck,
   Wallet,
@@ -47,30 +47,9 @@ export const App: React.FC = () => {
               <Route path="products" element={<Products />} />
               <Route path="inventory" element={<Inventory />} />
 
-              <Route
-                path="customers"
-                element={
-                  <ModulePlaceholder
-                    title="Customers Directory"
-                    hindiTitle="ग्राहक सूची"
-                    phase="Phase 4"
-                    description="Customer contact details, purchase frequency, credit limits, and purchase history."
-                    icon={Users}
-                  />
-                }
-              />
-              <Route
-                path="khata"
-                element={
-                  <ModulePlaceholder
-                    title="Udhaar Khata Ledger"
-                    hindiTitle="उधार खाता"
-                    phase="Phase 4"
-                    description="Double-entry customer credit ledger, partial debt settlements, payment receipts, and payment reminders."
-                    icon={BookOpen}
-                  />
-                }
-              />
+              {/* Customers & Khata Modules (Phase 4) */}
+              <Route path="customers" element={<Customers />} />
+              <Route path="khata" element={<Khata />} />
               <Route
                 path="purchases"
                 element={
