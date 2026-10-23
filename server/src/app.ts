@@ -16,6 +16,7 @@ import { customersRouter, khataRouter } from './modules/customers/customers.rout
 import { suppliersRouter } from './modules/suppliers/suppliers.routes.js';
 import { purchasesRouter } from './modules/purchases/purchases.routes.js';
 import { expensesRouter } from './modules/expenses/expenses.routes.js';
+import { reportsRouter } from './modules/reports/reports.routes.js';
 
 export const app = express();
 
@@ -73,6 +74,7 @@ app.use('/api/v1/khata', khataRouter);
 app.use('/api/v1/suppliers', suppliersRouter);
 app.use('/api/v1/purchases', purchasesRouter);
 app.use('/api/v1/expenses', expensesRouter);
+app.use('/api/v1/reports', reportsRouter);
 
 // 404 Fallback
 

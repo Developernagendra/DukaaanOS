@@ -49,3 +49,29 @@ export async function apiRequest<T = any>(
 
   return data.data;
 }
+
+export async function downloadReportCsv(endpoint: string, defaultFilename: string) {
+  const token = localStorage.getItem('dukaanos_token');
+  const activeShopId = localStorage.getItem('dukaanos_active_shop_id');
+
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(activeShopId ? { 'x-shop-id': activeShopId } : {}),
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error('CSV download failed');
+  }
+
+  const blob = await response.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = defaultFilename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+}

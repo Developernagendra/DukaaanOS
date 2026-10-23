@@ -17,11 +17,7 @@ import { Khata } from './pages/Khata.js';
 import { Purchases } from './pages/Purchases.js';
 import { Suppliers } from './pages/Suppliers.js';
 import { Expenses } from './pages/Expenses.js';
-import { ModulePlaceholder } from './pages/ModulePlaceholder.js';
-
-import {
-  BarChart3,
-} from 'lucide-react';
+import { Reports } from './pages/Reports.js';
 
 
 export const App: React.FC = () => {
@@ -55,18 +51,7 @@ export const App: React.FC = () => {
               <Route path="purchases" element={<Purchases />} />
               <Route path="suppliers" element={<Suppliers />} />
               <Route path="expenses" element={<Expenses />} />
-              <Route
-                path="reports"
-                element={
-                  <ModulePlaceholder
-                    title="Profit & Business Reports"
-                    hindiTitle="मुनाफा व रिपोर्ट"
-                    phase="Phase 6"
-                    description="Net/gross profit analysis, stock valuation, GST summaries, and top-selling item analytics."
-                    icon={BarChart3}
-                  />
-                }
-              />
+              <Route path="reports" element={<Reports />} />
               <Route path="staff" element={<Settings />} />
             </Route>
 
