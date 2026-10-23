@@ -13,6 +13,9 @@ import { inventoryRouter } from './modules/inventory/inventory.routes.js';
 import { salesRouter } from './modules/sales/sales.routes.js';
 import { posRouter } from './modules/pos/pos.routes.js';
 import { customersRouter, khataRouter } from './modules/customers/customers.routes.js';
+import { suppliersRouter } from './modules/suppliers/suppliers.routes.js';
+import { purchasesRouter } from './modules/purchases/purchases.routes.js';
+import { expensesRouter } from './modules/expenses/expenses.routes.js';
 
 export const app = express();
 
@@ -67,6 +70,9 @@ app.use('/api/v1/sales', salesRouter);
 app.use('/api/v1/pos', posRouter);
 app.use('/api/v1/customers', customersRouter);
 app.use('/api/v1/khata', khataRouter);
+app.use('/api/v1/suppliers', suppliersRouter);
+app.use('/api/v1/purchases', purchasesRouter);
+app.use('/api/v1/expenses', expensesRouter);
 
 // 404 Fallback
 

@@ -14,12 +14,12 @@ import { POS } from './pages/POS.js';
 import { Sales } from './pages/Sales.js';
 import { Customers } from './pages/Customers.js';
 import { Khata } from './pages/Khata.js';
+import { Purchases } from './pages/Purchases.js';
+import { Suppliers } from './pages/Suppliers.js';
+import { Expenses } from './pages/Expenses.js';
 import { ModulePlaceholder } from './pages/ModulePlaceholder.js';
 
 import {
-  ShoppingCart,
-  Truck,
-  Wallet,
   BarChart3,
 } from 'lucide-react';
 
@@ -50,42 +50,11 @@ export const App: React.FC = () => {
               {/* Customers & Khata Modules (Phase 4) */}
               <Route path="customers" element={<Customers />} />
               <Route path="khata" element={<Khata />} />
-              <Route
-                path="purchases"
-                element={
-                  <ModulePlaceholder
-                    title="Purchases & Stock In"
-                    hindiTitle="खरीदारी"
-                    phase="Phase 5"
-                    description="Supplier purchase invoices, received quantities, cost tracking, and stock replenishment."
-                    icon={ShoppingCart}
-                  />
-                }
-              />
-              <Route
-                path="suppliers"
-                element={
-                  <ModulePlaceholder
-                    title="Suppliers & Dealers"
-                    hindiTitle="सप्लायर / डीलर"
-                    phase="Phase 5"
-                    description="Supplier profiles, outstanding balances, and purchase history."
-                    icon={Truck}
-                  />
-                }
-              />
-              <Route
-                path="expenses"
-                element={
-                  <ModulePlaceholder
-                    title="Shop Expenses"
-                    hindiTitle="दुकान के खर्चे"
-                    phase="Phase 5"
-                    description="Rent, electricity, tea/snacks, transport, and daily shop running overhead tracking."
-                    icon={Wallet}
-                  />
-                }
-              />
+
+              {/* Suppliers, Purchases & Expenses (Phase 5) */}
+              <Route path="purchases" element={<Purchases />} />
+              <Route path="suppliers" element={<Suppliers />} />
+              <Route path="expenses" element={<Expenses />} />
               <Route
                 path="reports"
                 element={

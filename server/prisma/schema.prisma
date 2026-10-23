@@ -80,11 +80,19 @@ enum CustomerLedgerType {
   REVERSAL
 }
 
+enum PurchaseStatus {
+  COMPLETED
+  CANCELLED
+}
+
 enum SupplierLedgerType {
   PURCHASE_BILL
   PAYMENT_MADE
   RETURN_DEBIT
+  DEBIT_ADJUSTMENT
+  CREDIT_ADJUSTMENT
   ADJUSTMENT
+  REVERSAL
 }
 
 enum SubscriptionPlan {
@@ -119,6 +127,7 @@ model User {
   customerLedgerEntries CustomerLedgerEntry[] @relation("CustomerLedgerCreator")
   supplierLedgerEntries SupplierLedgerEntry[] @relation("SupplierLedgerCreator")
   recordedPayments Payment[]  @relation("PaymentRecorder")
+  recordedSupplierPayments SupplierPayment[] @relation("SupplierPaymentRecorder")
   recordedExpenses Expense[]  @relation("ExpenseRecorder")
 
   @@index([phone])
@@ -153,7 +162,7 @@ model Shop {
   sales                Sale[]
   payments             Payment[]
   purchases            Purchase[]
-
+  supplierPayments     SupplierPayment[]
   expenses             Expense[]
   auditLogs            AuditLog[]
   subscriptions        Subscription[]
@@ -237,15 +246,18 @@ model StockMovement {
   reason          String?
   referenceType   String?           // 'SALE', 'PURCHASE', 'MANUAL_ADJUSTMENT', 'OPENING_STOCK'
   referenceId     String?
+  purchaseId      String?
   createdByUserId String?
   createdAt       DateTime          @default(now())
 
   shop            Shop              @relation(fields: [shopId], references: [id], onDelete: Cascade)
   product         Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  purchase        Purchase?         @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
   createdByUser   User?             @relation("StockMover", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([shopId])
   @@index([productId])
+  @@index([purchaseId])
   @@index([shopId, createdAt])
 }
 
@@ -302,9 +314,13 @@ model Supplier {
   id              String                @id @default(uuid())
   shopId          String
   name            String
+  contactPerson   String?
   phone           String?
   email           String?
   address         String?
+  gstNumber       String?
+  notes           String?
+  isActive        Boolean               @default(true)
   currentBalance  Decimal               @default(0) @db.Decimal(12, 2) // > 0 means Shopkeeper owes Supplier
   createdAt       DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
@@ -312,28 +328,33 @@ model Supplier {
   shop            Shop                  @relation(fields: [shopId], references: [id], onDelete: Cascade)
   purchases       Purchase[]
   ledgerEntries   SupplierLedgerEntry[]
+  payments        SupplierPayment[]
+  expenses        Expense[]
 
   @@index([shopId])
   @@index([shopId, name])
+  @@index([shopId, phone])
+  @@index([shopId, isActive])
 }
 
 model SupplierLedgerEntry {
-  id              String             @id @default(uuid())
-  shopId          String
-  supplierId      String
-  type            SupplierLedgerType
-  amount          Decimal            @db.Decimal(12, 2)
-  balanceBefore   Decimal            @db.Decimal(12, 2)
-  balanceAfter    Decimal            @db.Decimal(12, 2)
-  referenceType   String?            // 'PURCHASE', 'PAYMENT', 'RETURN'
-  referenceId     String?
-  notes           String?
-  createdByUserId String?
-  createdAt       DateTime           @default(now())
+  id                String             @id @default(uuid())
+  shopId            String
+  supplierId        String
+  type              SupplierLedgerType
+  amount            Decimal            @db.Decimal(12, 2)
+  balanceBefore     Decimal            @db.Decimal(12, 2)
+  balanceAfter      Decimal            @db.Decimal(12, 2)
+  referenceType     String?            // 'PURCHASE', 'PAYMENT', 'RETURN', 'REVERSAL', 'ADJUSTMENT'
+  referenceId       String?
+  reversalOfEntryId String?
+  notes             String?
+  createdByUserId   String?
+  createdAt         DateTime           @default(now())
 
-  shop            Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  supplier        Supplier           @relation(fields: [supplierId], references: [id], onDelete: Cascade)
-  createdByUser   User?              @relation("SupplierLedgerCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  shop              Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  supplier          Supplier           @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  createdByUser     User?              @relation("SupplierLedgerCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([shopId])
   @@index([supplierId])
@@ -422,28 +443,40 @@ model Payment {
 
 
 model Purchase {
-  id              String        @id @default(uuid())
-  shopId          String
-  invoiceNumber   String
-  supplierId      String?
-  totalAmount     Decimal       @db.Decimal(12, 2)
-  paidAmount      Decimal       @default(0) @db.Decimal(12, 2)
-  paymentStatus   PaymentStatus @default(PAID)
-  purchaseDate    DateTime      @default(now())
-  notes           String?
-  createdByUserId String?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id                    String            @id @default(uuid())
+  shopId                String
+  invoiceNumber         String
+  supplierInvoiceNumber String?
+  supplierId            String?
+  subtotal              Decimal           @default(0) @db.Decimal(12, 2)
+  discountAmount        Decimal           @default(0) @db.Decimal(12, 2)
+  taxAmount             Decimal           @default(0) @db.Decimal(12, 2)
+  totalAmount           Decimal           @db.Decimal(12, 2)
+  paidAmount            Decimal           @default(0) @db.Decimal(12, 2)
+  dueAmount             Decimal           @default(0) @db.Decimal(12, 2)
+  paymentStatus         PaymentStatus     @default(PAID)
+  paymentMethod         PaymentMethod     @default(CASH)
+  status                PurchaseStatus    @default(COMPLETED)
+  cancelledAt           DateTime?
+  cancellationReason    String?
+  purchaseDate          DateTime          @default(now())
+  notes                 String?
+  createdByUserId       String?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
 
-  shop            Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  supplier        Supplier?     @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  createdByUser   User?         @relation("PurchaseCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  items           PurchaseItem[]
+  shop                  Shop              @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  supplier              Supplier?         @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  createdByUser         User?             @relation("PurchaseCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  items                 PurchaseItem[]
+  payments              SupplierPayment[]
+  stockMovements        StockMovement[]
 
   @@unique([shopId, invoiceNumber])
   @@index([shopId])
   @@index([supplierId])
   @@index([shopId, purchaseDate])
+  @@index([shopId, status])
 }
 
 model PurchaseItem {
@@ -451,8 +484,13 @@ model PurchaseItem {
   purchaseId  String
   productId   String?
   productName String
+  sku         String?
+  unit        Unit     @default(PCS)
   quantity    Decimal  @db.Decimal(12, 3)
   unitCost    Decimal  @db.Decimal(12, 2)
+  discount    Decimal  @default(0) @db.Decimal(12, 2)
+  taxRate     Decimal  @default(0) @db.Decimal(5, 2)
+  taxAmount   Decimal  @default(0) @db.Decimal(12, 2)
   totalCost   Decimal  @db.Decimal(12, 2)
 
   purchase    Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
@@ -462,22 +500,54 @@ model PurchaseItem {
   @@index([productId])
 }
 
+model SupplierPayment {
+  id                String        @id @default(uuid())
+  shopId            String
+  supplierId        String
+  purchaseId        String?
+  amount            Decimal       @db.Decimal(12, 2)
+  method            PaymentMethod @default(CASH)
+  referenceNumber   String?
+  notes             String?
+  recordedByUserId  String?
+  createdAt         DateTime      @default(now())
+
+  shop              Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  supplier          Supplier      @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  purchase          Purchase?     @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  recordedByUser    User?         @relation("SupplierPaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([shopId])
+  @@index([supplierId])
+  @@index([purchaseId])
+  @@index([shopId, createdAt])
+}
+
 model Expense {
   id               String        @id @default(uuid())
   shopId           String
-  category         String        // Rent, Electricity, Tea/Snacks, Transport, Maintenance, Misc
+  title            String        @default("Expense")
+  category         String        // Rent, Electricity, Staff Salary, Transport, Packaging, Repairs, Internet/Mobile, Other
   amount           Decimal       @db.Decimal(12, 2)
   paymentMethod    PaymentMethod @default(CASH)
+  supplierId       String?
+  payeeName        String?
+  referenceNumber  String?
+  receiptUrl       String?
   notes            String?
   expenseDate      DateTime      @default(now())
   recordedByUserId String?
   createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
 
   shop             Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  supplier         Supplier?     @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   recordedByUser   User?         @relation("ExpenseRecorder", fields: [recordedByUserId], references: [id], onDelete: SetNull)
 
   @@index([shopId])
   @@index([shopId, expenseDate])
+  @@index([shopId, category])
+  @@index([supplierId])
 }
 
 model AuditLog {

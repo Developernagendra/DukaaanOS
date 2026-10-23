@@ -6,10 +6,11 @@ declare global {
       user?: User;
       shop?: Shop;
       shopMember?: ShopMember & { shop: Shop };
-      membership?: ShopMember & { shop?: Shop };
+      membership?: ShopMember & { shop: Shop };
       activeRole?: Role;
+      params: Record<string, string>;
     }
   }
 }
 
-export {};
+export { };
