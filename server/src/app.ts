@@ -183,7 +183,20 @@ if (process.env.NODE_ENV !== 'test' && process.env.NODE_ENV !== 'production') {
   app.use(morgan('dev'));
 }
 
-// 6. Lightweight Liveness Probe (zero DB query — for Render health checks)
+// 6. Root & Lightweight Liveness Probe (zero DB query — for Render health checks / probes)
+app.get('/', (_req: Request, res: Response) => {
+  return sendSuccess(
+    res,
+    {
+      service: 'DukaanOS API',
+      status: 'UP',
+      health: '/api/v1/health',
+      liveness: '/api/v1/health/live',
+    },
+    'DukaanOS API is running'
+  );
+});
+
 app.get('/api/v1/health/live', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   return sendSuccess(
