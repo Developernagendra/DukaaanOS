@@ -20,21 +20,92 @@ import { Customer } from './CustomerModal.js';
 import { RecordPaymentModal } from './RecordPaymentModal.js';
 import { PaymentReceiptModal, PaymentReceiptData } from './PaymentReceiptModal.js';
 import { LedgerAdjustmentModal } from './LedgerAdjustmentModal.js';
+import { Badge, Button } from './ui/index.js';
 
 interface LedgerEntry {
   id: string;
   type: string;
   amount: number;
+  balanceBefore?: number;
   balanceAfter: number;
   referenceType?: string | null;
   referenceId?: string | null;
+  referenceNumber?: string | null;
   reversalOfEntryId?: string | null;
+  isReversed?: boolean;
+  reason?: string | null;
+  adjustmentDate?: string | null;
   notes?: string | null;
   createdAt: string;
+  createdByUser?: {
+    id: string;
+    name: string;
+  } | null;
   recordedByUser?: {
     id: string;
     name: string;
   } | null;
+}
+
+function getLedgerEntryDisplayMeta(entry: LedgerEntry, isHi: boolean) {
+  const isOpening = entry.referenceType === 'OPENING_BALANCE';
+  const prevBal = Number(entry.balanceBefore ?? entry.balanceAfter);
+  const newBal = Number(entry.balanceAfter);
+
+  if (isOpening) {
+    return {
+      label: isHi ? 'प्रारंभिक बकाया' : 'Opening Balance',
+      variant: 'warning' as const,
+      isDebit: true,
+    };
+  }
+  if (entry.type === 'CREDIT_SALE') {
+    return {
+      label: isHi ? 'उधार बिक्री' : 'Credit Sale',
+      variant: 'danger' as const,
+      isDebit: true,
+    };
+  }
+  if (entry.type === 'DEBIT_ADJUSTMENT') {
+    return {
+      label: isHi ? 'डेबिट एडजस्टमेंट' : 'Debit Adj.',
+      variant: 'danger' as const,
+      isDebit: true,
+    };
+  }
+  if (entry.type === 'PAYMENT_RECEIVED') {
+    return {
+      label: isHi ? 'भुगतान प्राप्त' : 'Payment',
+      variant: 'success' as const,
+      isDebit: false,
+    };
+  }
+  if (entry.type === 'CREDIT_ADJUSTMENT') {
+    return {
+      label: isHi ? 'क्रेडिट एडजस्टमेंट' : 'Credit Adj.',
+      variant: 'success' as const,
+      isDebit: false,
+    };
+  }
+  if (entry.type === 'RETURN_CREDIT') {
+    return {
+      label: isHi ? 'सामान वापसी' : 'Return Credit',
+      variant: 'info' as const,
+      isDebit: false,
+    };
+  }
+  if (entry.type === 'REVERSAL') {
+    return {
+      label: isHi ? 'रिवर्सल' : 'Reversal',
+      variant: 'neutral' as const,
+      isDebit: newBal >= prevBal,
+    };
+  }
+  return {
+    label: entry.type,
+    variant: 'warning' as const,
+    isDebit: newBal >= prevBal,
+  };
 }
 
 interface CustomerSale {
@@ -146,21 +217,26 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
   if (!isOpen || !customerId) return null;
 
   const currentBal = Number(customer?.currentBalance) || 0;
+  const pendingOrderAmt = Number(customer?.pendingOrderAmount) || 0;
+  const totalPurchases = Number(customer?.totalPurchases) || 0;
   const creditLimit = Number(customer?.creditLimit) || 0;
-  const creditUtilizedPercent =
-    creditLimit > 0 ? Math.min(100, Math.round((currentBal / creditLimit) * 100)) : 0;
 
-  // Send WhatsApp Reminder
+  // Contact / Send WhatsApp Reminder
   const handleWhatsAppReminder = () => {
     if (!customer?.phone) return;
     const shopName = activeShop?.name || 'हमारी दुकान';
+    const totalDue = currentBal + pendingOrderAmt;
     const message =
-      language === 'hi'
-        ? `नमस्ते ${customer.name} जी, ${shopName} पर आपका कुल बकाया उधारी हिसाब ₹${currentBal.toFixed(2)} है। कृपया समय पर भुगतान करने का कष्ट करें। धन्यवाद!`
-        : `Dear ${customer.name}, your total outstanding balance at ${shopName} is ₹${currentBal.toFixed(2)}. Kindly settle the payment at your earliest convenience. Thank you!`;
-    const cleanPhone = customer.phone.replace(/\D/g, '');
+      totalDue > 0
+        ? language === 'hi'
+          ? `नमस्ते ${customer.name} जी, ${shopName} पर आपका कुल बकाया हिसाब ₹${totalDue.toFixed(2)} है। कृपया समय पर भुगतान करने का कष्ट करें। धन्यवाद!`
+          : `Dear ${customer.name}, your pending payment at ${shopName} is ₹${totalDue.toFixed(2)}. Kindly settle at your convenience. Thank you!`
+        : language === 'hi'
+        ? `नमस्ते ${customer.name} जी, ${shopName} से जुड़ने के लिए धन्यवाद!`
+        : `Hello ${customer.name}, thank you for shopping with ${shopName}!`;
+    const cleanPhone = customer.phone.replace(/\D/g, '').slice(-10);
     const url = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const handlePaymentSuccess = (receiptData: PaymentReceiptData) => {
@@ -178,110 +254,101 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[95vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl shadow-xl overflow-hidden flex flex-col max-h-[95vh]">
         {/* Header Bar */}
-        <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
               <User className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <h3 className="text-base font-bold text-white">{customer?.name || 'Customer Profile'}</h3>
+                <h3 className="text-sm font-bold text-slate-900">{customer?.name || 'Customer Profile'}</h3>
+                {customer?.isPhoneVerified && (
+                  <Badge variant="success" dot>Verified Mobile</Badge>
+                )}
                 {customer && (
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                      currentBal > 0
-                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    }`}
-                  >
-                    {currentBal > 0 ? (language === 'hi' ? 'बकायादार' : 'Has Balance') : (language === 'hi' ? 'चुकता' : 'Settled')}
-                  </span>
+                  <Badge variant={currentBal + pendingOrderAmt > 0 ? 'danger' : 'success'} dot>
+                    {currentBal + pendingOrderAmt > 0
+                      ? language === 'hi' ? 'बकायादार' : 'Has Balance'
+                      : language === 'hi' ? 'चुकता' : 'Settled'}
+                  </Badge>
                 )}
               </div>
-              <p className="text-xs text-slate-400 font-mono mt-0.5">{customer?.phone}</p>
+              <p className="text-xs text-slate-500 font-mono mt-0.5">{customer?.phone}</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {error && (
-          <div className="p-3 mx-6 mt-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs">
+          <div className="p-3 mx-6 mt-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs">
             {error}
           </div>
         )}
 
         {/* Customer Balance & Quick Stats Card */}
-        <div className="p-6 bg-slate-950/80 border-b border-slate-800">
+        <div className="p-6 bg-slate-50/60 border-b border-slate-200">
           {loading && !customer && (
-            <div className="text-center py-4 text-xs text-slate-400">Loading profile...</div>
+            <div className="text-center py-4 text-xs text-slate-500">Loading profile...</div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {/* Outstanding Balance */}
-            <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-xl">
-              <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">
-                {language === 'hi' ? 'कुल बकाया उधारी' : 'Current Outstanding Balance'}
+            <div className="p-4 bg-white border border-slate-200/80 rounded-xl shadow-sm">
+              <span className="text-[11px] uppercase font-bold text-slate-500 tracking-wider">
+                {language === 'hi' ? 'कुल बकाया उधारी' : 'Outstanding Balance'}
               </span>
-              <div className={`text-2xl font-bold mt-1 ${currentBal > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+              <div className={`text-2xl font-bold font-mono mt-1 ${currentBal > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
                 ₹{currentBal.toFixed(2)}
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
+              <p className="text-[11px] text-slate-400 mt-0.5">
                 {currentBal > 0
                   ? (language === 'hi' ? 'ग्राहक से लेने बाकी हैं' : 'Amount to collect')
                   : (language === 'hi' ? 'कोई बकाया नहीं है' : 'All accounts settled')}
               </p>
             </div>
 
-            {/* Credit Limit & Utilization */}
-            <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-xl">
-              <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">
-                {language === 'hi' ? 'उधारी सीमा' : 'Credit Limit'}
+            {/* Total Purchases & Credit Limit */}
+            <div className="p-4 bg-white border border-slate-200/80 rounded-xl shadow-sm">
+              <span className="text-[11px] uppercase font-bold text-slate-500 tracking-wider">
+                {language === 'hi' ? 'कुल खरीदारी (POS + Online)' : 'Total Purchases'}
               </span>
-              <div className="text-xl font-bold text-white mt-1">
-                {creditLimit > 0 ? `₹${creditLimit.toFixed(2)}` : (language === 'hi' ? 'असीमित (Unlimited)' : 'Unlimited')}
+              <div className="text-xl font-bold text-indigo-600 font-mono mt-1">
+                ₹{totalPurchases.toFixed(2)}
               </div>
-              {creditLimit > 0 && (
-                <div className="mt-2 space-y-1">
-                  <div className="flex justify-between text-[10px] text-slate-400">
-                    <span>{creditUtilizedPercent}% used</span>
-                    <span>Remaining: ₹{Math.max(0, creditLimit - currentBal).toFixed(2)}</span>
-                  </div>
-                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        creditUtilizedPercent > 90 ? 'bg-rose-500' : creditUtilizedPercent > 70 ? 'bg-amber-500' : 'bg-emerald-500'
-                      }`}
-                      style={{ width: `${creditUtilizedPercent}%` }}
-                    />
-                  </div>
-                </div>
-              )}
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {pendingOrderAmt > 0
+                  ? `Pending online order: ₹${pendingOrderAmt.toFixed(2)}`
+                  : creditLimit > 0
+                  ? `Credit limit: ₹${creditLimit.toFixed(2)}`
+                  : `${customer?.onlineOrdersCount || 0} online order(s)`}
+              </p>
             </div>
 
             {/* Action Buttons */}
             <div className="flex flex-col justify-center space-y-2">
-              <button
+              <Button
+                variant="success"
                 onClick={() => setIsRecordPaymentOpen(true)}
                 disabled={currentBal <= 0}
-                className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:hover:bg-emerald-600 text-white rounded-xl text-xs font-bold transition-colors shadow-lg shadow-emerald-950/40 flex items-center justify-center space-x-1.5"
+                className="w-full"
               >
-                <ArrowDownLeft className="w-4 h-4" />
+                <ArrowDownLeft className="w-4 h-4 mr-1.5" />
                 <span>{language === 'hi' ? 'उधारी जमा करें (वसूली)' : 'Collect Payment'}</span>
-              </button>
+              </Button>
 
               <div className="flex space-x-2">
-                {currentBal > 0 && (
+                {customer?.phone && (
                   <button
                     onClick={handleWhatsAppReminder}
-                    className="flex-1 py-2 px-2 bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-800/60 rounded-xl text-xs font-medium transition-colors flex items-center justify-center space-x-1"
-                    title="Send WhatsApp Reminder"
+                    className="flex-1 py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center space-x-1"
+                    title="Contact on WhatsApp"
                   >
                     <Share2 className="w-3.5 h-3.5" />
                     <span>WhatsApp</span>
@@ -294,7 +361,7 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
                       setEntryToReverse(null);
                       setIsAdjustmentOpen(true);
                     }}
-                    className="flex-1 py-2 px-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-medium transition-colors flex items-center justify-center space-x-1"
+                    className="flex-1 py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center space-x-1"
                     title="Manual Audit Adjustment"
                   >
                     <Scale className="w-3.5 h-3.5" />
@@ -307,16 +374,16 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
 
           {/* Optional Address & Notes */}
           {(customer?.address || customer?.notes) && (
-            <div className="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap gap-4 text-xs text-slate-400">
+            <div className="mt-3 pt-3 border-t border-slate-200 flex flex-wrap gap-4 text-xs text-slate-500">
               {customer.address && (
                 <div className="flex items-center space-x-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
                   <span>{customer.address}</span>
                 </div>
               )}
               {customer.notes && (
                 <div className="flex items-center space-x-1.5 italic">
-                  <FileText className="w-3.5 h-3.5 text-slate-500" />
+                  <FileText className="w-3.5 h-3.5 text-slate-400" />
                   <span>"{customer.notes}"</span>
                 </div>
               )}
@@ -325,28 +392,28 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
         </div>
 
         {/* Tab Navigation */}
-        <div className="px-6 border-b border-slate-800 flex space-x-6 bg-slate-950">
+        <div className="px-6 border-b border-slate-200 flex space-x-6 bg-white">
           <button
             onClick={() => setActiveTab('LEDGER')}
-            className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center space-x-2 ${
+            className={`py-3 text-xs font-bold border-b-2 transition-colors flex items-center space-x-2 ${
               activeTab === 'LEDGER'
-                ? 'border-emerald-500 text-emerald-400'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
+                ? 'border-indigo-600 text-indigo-600'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
             <Clock className="w-4 h-4" />
             <span>{language === 'hi' ? 'खाता विवरण (Ledger)' : 'Ledger Entries'}</span>
-            <span className="text-[10px] px-1.5 py-0.2 bg-slate-800 rounded-full text-slate-300">
+            <span className="text-[10px] px-1.5 py-0.5 bg-slate-100 rounded-full text-slate-600">
               {ledgerEntries.length}
             </span>
           </button>
 
           <button
             onClick={() => setActiveTab('SALES')}
-            className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center space-x-2 ${
+            className={`py-3 text-xs font-bold border-b-2 transition-colors flex items-center space-x-2 ${
               activeTab === 'SALES'
-                ? 'border-emerald-500 text-emerald-400'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
+                ? 'border-indigo-600 text-indigo-600'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
             <Receipt className="w-4 h-4" />
@@ -355,10 +422,10 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
 
           <button
             onClick={() => setActiveTab('PAYMENTS')}
-            className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center space-x-2 ${
+            className={`py-3 text-xs font-bold border-b-2 transition-colors flex items-center space-x-2 ${
               activeTab === 'PAYMENTS'
-                ? 'border-emerald-500 text-emerald-400'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
+                ? 'border-indigo-600 text-indigo-600'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
             <CreditCard className="w-4 h-4" />
@@ -372,94 +439,130 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
           {activeTab === 'LEDGER' && (
             <div className="space-y-3">
               {ledgerEntries.length === 0 ? (
-                <div className="py-12 text-center text-slate-500 text-xs">
+                <div className="py-12 text-center text-slate-400 text-xs">
                   {language === 'hi' ? 'इस खाते में अभी कोई लेनदेन दर्ज नहीं है।' : 'No ledger transactions recorded yet.'}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-800 text-slate-400 font-mono">
-                        <th className="pb-2.5">{language === 'hi' ? 'दिनांक' : 'Date/Time'}</th>
-                        <th className="pb-2.5">{language === 'hi' ? 'प्रकार' : 'Transaction'}</th>
-                        <th className="pb-2.5 text-right">{language === 'hi' ? 'उधार (+Debit)' : 'Debit (+)'}</th>
-                        <th className="pb-2.5 text-right">{language === 'hi' ? 'जमा (-Credit)' : 'Credit (-)'}</th>
-                        <th className="pb-2.5 text-right">{language === 'hi' ? 'बाकी बैलेंस' : 'Balance'}</th>
-                        <th className="pb-2.5">{language === 'hi' ? 'विवरण' : 'Notes/Recorded By'}</th>
+                      <tr className="border-b border-slate-200 text-slate-500 uppercase font-semibold text-[11px]">
+                        <th className="pb-2.5 pr-3">{language === 'hi' ? 'दिनांक/समय' : 'Date/Time'}</th>
+                        <th className="pb-2.5 pr-3">{language === 'hi' ? 'प्रकार' : 'Type'}</th>
+                        <th className="pb-2.5 pr-3 text-right">{language === 'hi' ? 'डेबिट (+)' : 'Debit (+)'}</th>
+                        <th className="pb-2.5 pr-3 text-right">{language === 'hi' ? 'क्रेडिट (−)' : 'Credit (−)'}</th>
+                        <th className="pb-2.5 pr-3 text-right">{language === 'hi' ? 'पिछला' : 'Prev Bal'}</th>
+                        <th className="pb-2.5 pr-3 text-right">{language === 'hi' ? 'नया बैलेंस' : 'New Bal'}</th>
+                        <th className="pb-2.5 pr-3">{language === 'hi' ? 'कारण / रेफरेंस / द्वारा' : 'Reason / Ref / By'}</th>
                         {(activeRole === 'OWNER' || activeRole === 'MANAGER') && (
                           <th className="pb-2.5 text-right">{language === 'hi' ? 'कार्रवाई' : 'Action'}</th>
                         )}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-mono">
+                    <tbody className="divide-y divide-slate-100 font-mono">
                       {ledgerEntries.map((entry) => {
-                        const isDebit =
-                          entry.type === 'CREDIT_SALE' ||
-                          entry.type === 'DEBIT_ADJUSTMENT' ||
-                          entry.type === 'OPENING_BALANCE';
-                        const isCredit =
-                          entry.type === 'PAYMENT_RECEIVED' ||
-                          entry.type === 'CREDIT_ADJUSTMENT' ||
-                          entry.type === 'RETURN_CREDIT';
+                        const meta = getLedgerEntryDisplayMeta(entry, language === 'hi');
+                        const isDebit = meta.isDebit;
+                        const isCredit = !meta.isDebit;
+                        const author = entry.createdByUser || entry.recordedByUser;
+                        const primaryReason = entry.reason || entry.notes;
+                        const showExtraNotes =
+                          entry.notes && entry.reason && entry.notes.trim() !== entry.reason.trim();
 
                         const formattedDate = new Date(entry.createdAt).toLocaleString('en-IN', {
                           day: '2-digit',
                           month: 'short',
+                          year: 'numeric',
                           hour: '2-digit',
                           minute: '2-digit',
                         });
+                        const adjDateLabel = entry.adjustmentDate
+                          ? new Date(entry.adjustmentDate).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : null;
 
                         return (
-                          <tr key={entry.id} className="hover:bg-slate-800/30 transition-colors">
-                            <td className="py-2.5 text-slate-400 whitespace-nowrap">{formattedDate}</td>
-                            <td className="py-2.5">
-                              <span
-                                className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  entry.type === 'CREDIT_SALE'
-                                    ? 'bg-rose-500/10 text-rose-300 border border-rose-500/20'
-                                    : entry.type === 'PAYMENT_RECEIVED'
-                                    ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'
-                                    : entry.type === 'RETURN_CREDIT'
-                                    ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
-                                    : entry.type === 'REVERSAL'
-                                    ? 'bg-purple-500/10 text-purple-300 border border-purple-500/20'
-                                    : 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
-                                }`}
-                              >
-                                {entry.type}
-                              </span>
-                            </td>
-                            <td className="py-2.5 text-right font-bold text-rose-400">
-                              {isDebit ? `₹${Number(entry.amount).toFixed(2)}` : '—'}
-                            </td>
-                            <td className="py-2.5 text-right font-bold text-emerald-400">
-                              {isCredit ? `₹${Number(entry.amount).toFixed(2)}` : '—'}
-                            </td>
-                            <td className="py-2.5 text-right font-bold text-white">
-                              ₹{Number(entry.balanceAfter).toFixed(2)}
-                            </td>
-                            <td className="py-2.5 text-slate-400 max-w-xs truncate font-sans">
-                              {entry.notes && <span className="text-slate-300">{entry.notes} </span>}
-                              {entry.recordedByUser && (
-                                <span className="text-[10px] text-slate-500">
-                                  ({entry.recordedByUser.name})
-                                </span>
+                          <tr key={entry.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="py-2.5 pr-3 text-slate-500 whitespace-nowrap align-top">
+                              <div>{formattedDate}</div>
+                              {adjDateLabel && (
+                                <div className="text-[10px] text-slate-400 font-sans">
+                                  {language === 'hi' ? 'प्रभावी:' : 'Eff:'} {adjDateLabel}
+                                </div>
                               )}
                             </td>
-                            {(activeRole === 'OWNER' || activeRole === 'MANAGER') && (
-                              <td className="py-2.5 text-right whitespace-nowrap font-sans">
-                                {!entry.reversalOfEntryId && entry.type !== 'REVERSAL' && (
-                                  <button
-                                    onClick={() => {
-                                      setEntryToReverse(entry);
-                                      setIsAdjustmentOpen(true);
-                                    }}
-                                    className="p-1 text-slate-500 hover:text-amber-400 hover:bg-slate-800 rounded transition-colors"
-                                    title="Reverse this transaction"
-                                  >
-                                    <RotateCcw className="w-3.5 h-3.5" />
-                                  </button>
+                            <td className="py-2.5 pr-3 align-top">
+                              <div className="flex flex-col items-start gap-1">
+                                <Badge variant={meta.variant} size="sm">
+                                  {meta.label}
+                                </Badge>
+                                {entry.isReversed && (
+                                  <span className="text-[9px] uppercase font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-sans">
+                                    {language === 'hi' ? 'रिवर्स किया गया' : 'Reversed'}
+                                  </span>
                                 )}
+                              </div>
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-bold text-rose-600 align-top whitespace-nowrap">
+                              {isDebit ? `₹${Number(entry.amount).toFixed(2)}` : '—'}
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-bold text-emerald-600 align-top whitespace-nowrap">
+                              {isCredit ? `₹${Number(entry.amount).toFixed(2)}` : '—'}
+                            </td>
+                            <td className="py-2.5 pr-3 text-right text-slate-500 align-top whitespace-nowrap">
+                              {entry.balanceBefore !== undefined
+                                ? `₹${Number(entry.balanceBefore).toFixed(2)}`
+                                : '—'}
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-bold text-slate-900 align-top whitespace-nowrap">
+                              ₹{Number(entry.balanceAfter).toFixed(2)}
+                            </td>
+                            <td className="py-2.5 pr-3 text-slate-600 max-w-xs font-sans align-top">
+                              {primaryReason && (
+                                <div className="text-slate-800 leading-snug">{primaryReason}</div>
+                              )}
+                              {showExtraNotes && (
+                                <div className="text-[11px] text-slate-500 italic mt-0.5">
+                                  {entry.notes}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400 mt-0.5">
+                                {entry.referenceNumber && (
+                                  <span className="font-mono text-indigo-600">
+                                    Ref: {entry.referenceNumber}
+                                  </span>
+                                )}
+                                {author?.name && (
+                                  <span>
+                                    {language === 'hi' ? 'द्वारा:' : 'By:'} {author.name}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            {(activeRole === 'OWNER' || activeRole === 'MANAGER') && (
+                              <td className="py-2.5 text-right whitespace-nowrap font-sans align-top">
+                                {!entry.reversalOfEntryId &&
+                                  !entry.isReversed &&
+                                  entry.type !== 'REVERSAL' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEntryToReverse(entry);
+                                        setIsAdjustmentOpen(true);
+                                      }}
+                                      className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded transition-colors"
+                                      title={
+                                        language === 'hi'
+                                          ? 'इस लेनदेन को निरस्त करें'
+                                          : 'Reverse this transaction'
+                                      }
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                               </td>
                             )}
                           </tr>
@@ -472,18 +575,66 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
             </div>
           )}
 
-          {/* TAB 2: SALES */}
+          {/* TAB 2: SALES & ONLINE ORDERS */}
           {activeTab === 'SALES' && (
-            <div className="space-y-3">
-              {sales.length === 0 ? (
-                <div className="py-12 text-center text-slate-500 text-xs">
-                  {language === 'hi' ? 'इस ग्राहक के नाम पर कोई बिक्री दर्ज नहीं है।' : 'No sales invoices recorded for this customer.'}
+            <div className="space-y-6">
+              {customer?.onlineOrders && customer.onlineOrders.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                    Online Marketplace Orders ({customer.onlineOrders.length})
+                  </h4>
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-semibold text-[11px]">
+                          <th className="py-2 px-3">Order #</th>
+                          <th className="py-2 px-3">Date</th>
+                          <th className="py-2 px-3">Method</th>
+                          <th className="py-2 px-3 text-right">Amount</th>
+                          <th className="py-2 px-3 text-right">Payment</th>
+                          <th className="py-2 px-3 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 font-mono">
+                        {customer.onlineOrders.map((ord) => (
+                          <tr key={ord.id} className="hover:bg-slate-50">
+                            <td className="py-2 px-3 font-bold text-slate-900">#{ord.orderNumber}</td>
+                            <td className="py-2 px-3 text-slate-500">
+                              {new Date(ord.createdAt).toLocaleDateString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
+                            </td>
+                            <td className="py-2 px-3 font-sans">{ord.paymentMethod}</td>
+                            <td className="py-2 px-3 text-right font-bold">₹{ord.totalAmount.toFixed(2)}</td>
+                            <td className="py-2 px-3 text-right">
+                              <Badge variant={ord.paymentStatus === 'PAID' ? 'success' : 'warning'} size="sm">
+                                {ord.paymentStatus}
+                              </Badge>
+                            </td>
+                            <td className="py-2 px-3 text-right">
+                              <Badge variant={ord.status === 'DELIVERED' ? 'success' : 'info'} size="sm">
+                                {ord.status}
+                              </Badge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              ) : (
+              )}
+
+              {sales.length === 0 && (!customer?.onlineOrders || customer.onlineOrders.length === 0) ? (
+                <div className="py-12 text-center text-slate-400 text-xs">
+                  {language === 'hi' ? 'इस ग्राहक के नाम पर कोई बिक्री दर्ज नहीं है।' : 'No sales invoices or online orders recorded for this customer.'}
+                </div>
+              ) : sales.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-800 text-slate-400 font-mono">
+                      <tr className="border-b border-slate-200 text-slate-500 uppercase font-semibold text-[11px]">
                         <th className="pb-2.5">Invoice #</th>
                         <th className="pb-2.5">Date</th>
                         <th className="pb-2.5 text-right">Grand Total</th>
@@ -492,43 +643,37 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
                         <th className="pb-2.5 text-right">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-mono">
+                    <tbody className="divide-y divide-slate-100 font-mono">
                       {sales.map((sale) => (
-                        <tr key={sale.id} className="hover:bg-slate-800/30 transition-colors">
-                          <td className="py-2.5 font-bold text-white">{sale.invoiceNumber}</td>
-                          <td className="py-2.5 text-slate-400">
+                        <tr key={sale.id} className="hover:bg-slate-50 transition-colors">
+                          <td className="py-2.5 font-bold text-slate-900">{sale.invoiceNumber}</td>
+                          <td className="py-2.5 text-slate-500">
                             {new Date(sale.createdAt).toLocaleDateString('en-IN', {
                               day: '2-digit',
                               month: 'short',
                               year: 'numeric',
                             })}
                           </td>
-                          <td className="py-2.5 text-right text-slate-200 font-bold">
+                          <td className="py-2.5 text-right text-slate-900 font-bold">
                             ₹{Number(sale.grandTotal).toFixed(2)}
                           </td>
-                          <td className="py-2.5 text-right text-emerald-400">
+                          <td className="py-2.5 text-right text-emerald-600">
                             ₹{Number(sale.paidAmount).toFixed(2)}
                           </td>
-                          <td className="py-2.5 text-right text-rose-400 font-bold">
+                          <td className="py-2.5 text-right text-rose-600 font-bold">
                             ₹{Number(sale.dueAmount).toFixed(2)}
                           </td>
                           <td className="py-2.5 text-right">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                sale.status === 'COMPLETED'
-                                  ? 'bg-emerald-500/10 text-emerald-300'
-                                  : 'bg-rose-500/10 text-rose-300'
-                              }`}
-                            >
+                            <Badge variant={sale.status === 'COMPLETED' ? 'success' : 'danger'} size="sm">
                               {sale.status}
-                            </span>
+                            </Badge>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              )}
+              ) : null}
             </div>
           )}
 
@@ -536,14 +681,14 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
           {activeTab === 'PAYMENTS' && (
             <div className="space-y-3">
               {payments.length === 0 ? (
-                <div className="py-12 text-center text-slate-500 text-xs">
+                <div className="py-12 text-center text-slate-400 text-xs">
                   {language === 'hi' ? 'इस ग्राहक की कोई जमा रसीद नहीं है।' : 'No payment receipts found.'}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-800 text-slate-400 font-mono">
+                      <tr className="border-b border-slate-200 text-slate-500 uppercase font-semibold text-[11px]">
                         <th className="pb-2.5">Date</th>
                         <th className="pb-2.5">Method</th>
                         <th className="pb-2.5 text-right">Amount Received</th>
@@ -552,10 +697,10 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
                         <th className="pb-2.5 text-right">Receipt</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-mono">
+                    <tbody className="divide-y divide-slate-100 font-mono">
                       {payments.map((p) => (
-                        <tr key={p.id} className="hover:bg-slate-800/30 transition-colors">
-                          <td className="py-2.5 text-slate-400">
+                        <tr key={p.id} className="hover:bg-slate-50 transition-colors">
+                          <td className="py-2.5 text-slate-500">
                             {new Date(p.createdAt).toLocaleDateString('en-IN', {
                               day: '2-digit',
                               month: 'short',
@@ -563,17 +708,19 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
                             })}
                           </td>
                           <td className="py-2.5">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300">
+                            <Badge variant="neutral" size="sm">
                               {p.paymentMethod}
-                            </span>
+                            </Badge>
                           </td>
-                          <td className="py-2.5 text-right text-emerald-400 font-bold text-sm">
+                          <td className="py-2.5 text-right text-emerald-600 font-bold text-sm">
                             ₹{Number(p.amount).toFixed(2)}
                           </td>
-                          <td className="py-2.5 text-slate-400">{p.referenceNumber || '—'}</td>
-                          <td className="py-2.5 text-slate-400 font-sans">{p.recordedByUser?.name || 'Staff'}</td>
+                          <td className="py-2.5 text-slate-500">{p.referenceNumber || '—'}</td>
+                          <td className="py-2.5 text-slate-600 font-sans">{p.recordedByUser?.name || 'Staff'}</td>
                           <td className="py-2.5 text-right font-sans">
-                            <button
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => {
                                 setReceiptModalData({
                                   paymentId: p.id,
@@ -591,11 +738,10 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
                                 });
                                 setIsReceiptModalOpen(true);
                               }}
-                              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px] font-medium transition-colors"
                             >
-                              <Printer className="w-3 h-3 inline mr-1" />
+                              <Printer className="w-3.5 h-3.5 mr-1" />
                               Slip
-                            </button>
+                            </Button>
                           </td>
                         </tr>
                       ))}
@@ -608,14 +754,15 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 border-t border-slate-800 flex justify-between items-center bg-slate-950 text-xs">
-          <span className="text-slate-500 font-mono">ID: {customer?.id}</span>
-          <button
+        <div className="px-6 py-3 border-t border-slate-100 flex justify-between items-center bg-slate-50/50 text-xs">
+          <span className="text-slate-400 font-mono text-[11px]">ID: {customer?.id}</span>
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={onClose}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-medium transition-colors"
           >
             {language === 'hi' ? 'बंद करें' : 'Close'}
-          </button>
+          </Button>
         </div>
       </div>
 

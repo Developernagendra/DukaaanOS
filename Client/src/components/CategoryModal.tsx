@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Edit2, Trash2, FolderPlus, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { apiRequest } from '../services/api.js';
+import { Button } from './ui/Button.js';
 
 interface Category {
   id: string;
@@ -25,7 +26,6 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [newCatName, setNewCatName] = useState('');
-  const [newCatDesc, setNewCatDesc] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -57,15 +57,11 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
     try {
       await apiRequest('/categories', {
         method: 'POST',
-        body: JSON.stringify({
-          name: newCatName.trim(),
-          description: newCatDesc.trim() || undefined,
-        }),
+        body: JSON.stringify({ name: newCatName.trim() }),
       });
       setNewCatName('');
-      setNewCatDesc('');
       setStatusMsg({ type: 'success', text: 'Category created successfully!' });
-      await fetchCategories();
+      fetchCategories();
       onCategoryChanged();
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err.message || 'Failed to create category' });
@@ -74,8 +70,6 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
 
   const handleUpdateCategory = async (id: string) => {
     if (!editName.trim()) return;
-    setStatusMsg(null);
-
     try {
       await apiRequest(`/categories/${id}`, {
         method: 'PATCH',
@@ -83,7 +77,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
       });
       setEditingId(null);
       setStatusMsg({ type: 'success', text: 'Category updated successfully!' });
-      await fetchCategories();
+      fetchCategories();
       onCategoryChanged();
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err.message || 'Failed to update category' });
@@ -92,14 +86,10 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
 
   const handleDeleteCategory = async (id: string, name: string) => {
     if (!window.confirm(`Are you sure you want to delete category "${name}"?`)) return;
-    setStatusMsg(null);
-
     try {
-      await apiRequest(`/categories/${id}`, {
-        method: 'DELETE',
-      });
-      setStatusMsg({ type: 'success', text: `Category "${name}" deleted successfully!` });
-      await fetchCategories();
+      await apiRequest(`/categories/${id}`, { method: 'DELETE' });
+      setStatusMsg({ type: 'success', text: 'Category deleted!' });
+      fetchCategories();
       onCategoryChanged();
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err.message || 'Failed to delete category' });
@@ -109,93 +99,94 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200/80 rounded-2xl w-full max-w-md shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <FolderPlus className="w-5 h-5 text-emerald-400" />
-            <h3 className="text-base font-bold text-white">Categories Management (कैटेगरी)</h3>
+        <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
+          <div className="flex items-center space-x-2.5">
+            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <FolderPlus className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Categories</h3>
+              <p className="text-xs text-slate-500">सामान की श्रेणियां प्रबंधित करें</p>
+            </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-4 overflow-y-auto space-y-4">
+        <div className="p-5 overflow-y-auto space-y-4">
           {statusMsg && (
             <div
               className={`p-3 rounded-xl text-xs flex items-center space-x-2 ${
                 statusMsg.type === 'success'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-rose-50 text-rose-700 border border-rose-200'
               }`}
             >
               {statusMsg.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-600" />
               ) : (
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600" />
               )}
               <span>{statusMsg.text}</span>
             </div>
           )}
 
           {/* Add Category Form */}
-          <form onSubmit={handleAddCategory} className="bg-slate-950/60 border border-slate-800 p-3 rounded-xl space-y-2">
-            <h4 className="text-xs font-bold text-slate-300">Add New Category</h4>
-            <div className="flex flex-col sm:flex-row gap-2">
+          <form onSubmit={handleAddCategory} className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+            <h4 className="text-xs font-bold text-slate-700">Add New Category</h4>
+            <div className="flex gap-2">
               <input
                 type="text"
                 placeholder="Category Name (e.g. Spices & Masala)"
                 value={newCatName}
                 onChange={(e) => setNewCatName(e.target.value)}
-                className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                className="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
               />
-              <button
-                type="submit"
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-1.5 rounded-lg flex items-center justify-center space-x-1"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add</span>
-              </button>
+              <Button type="submit" size="sm" icon={<Plus className="w-3.5 h-3.5" />}>
+                Add
+              </Button>
             </div>
           </form>
 
           {/* Categories List */}
           <div className="space-y-1.5">
-            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider px-1">
+            <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider px-1">
               Existing Categories ({categories.length})
             </h4>
 
             {isLoading ? (
               <div className="py-8 text-center text-xs text-slate-400">Loading categories...</div>
             ) : categories.length === 0 ? (
-              <div className="py-6 text-center text-xs text-slate-400">No categories created yet.</div>
+              <div className="py-6 text-center text-xs text-slate-500">No categories created yet.</div>
             ) : (
-              <div className="divide-y divide-slate-800 max-h-60 overflow-y-auto pr-1">
+              <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto pr-1">
                 {categories.map((cat) => (
-                  <div key={cat.id} className="py-2.5 px-2 flex items-center justify-between hover:bg-slate-800/40 rounded-lg group">
+                  <div key={cat.id} className="py-2.5 px-2 flex items-center justify-between hover:bg-slate-50 rounded-lg group">
                     {editingId === cat.id ? (
                       <div className="flex items-center space-x-2 flex-1 mr-2">
                         <input
                           type="text"
                           value={editName}
                           onChange={(e) => setEditName(e.target.value)}
-                          className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-emerald-500"
+                          className="flex-1 bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 focus:outline-none focus:border-indigo-600"
                         />
                         <button
                           onClick={() => handleUpdateCategory(cat.id)}
-                          className="bg-emerald-600 text-white text-[11px] px-2 py-1 rounded"
+                          className="bg-indigo-600 text-white text-[11px] px-2.5 py-1 rounded font-medium"
                         >
                           Save
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="text-slate-400 text-[11px] px-2 py-1"
+                          className="text-slate-500 text-[11px] px-2 py-1"
                         >
                           Cancel
                         </button>
@@ -203,8 +194,8 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
                     ) : (
                       <>
                         <div>
-                          <p className="text-xs font-semibold text-slate-200">{cat.name}</p>
-                          <p className="text-[10px] text-slate-400">
+                          <p className="text-xs font-semibold text-slate-800">{cat.name}</p>
+                          <p className="text-[10px] text-slate-500">
                             {cat._count?.products || 0} active products
                           </p>
                         </div>
@@ -214,13 +205,13 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
                               setEditingId(cat.id);
                               setEditName(cat.name);
                             }}
-                            className="p-1.5 text-slate-400 hover:text-emerald-400 rounded hover:bg-slate-800"
+                            className="p-1.5 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => handleDeleteCategory(cat.id, cat.name)}
-                            className="p-1.5 text-slate-400 hover:text-rose-400 rounded hover:bg-slate-800"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -235,13 +226,10 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-3 bg-slate-950/60 border-t border-slate-800 flex justify-end">
-          <button
-            onClick={onClose}
-            className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-4 py-2 rounded-xl border border-slate-700"
-          >
+        <div className="p-3 bg-slate-50 border-t border-slate-100 flex justify-end">
+          <Button variant="secondary" size="sm" onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
       </div>
     </div>

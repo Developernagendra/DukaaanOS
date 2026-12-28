@@ -63,7 +63,8 @@ export async function updateProduct(req: Request, res: Response) {
     const product = await productsService.updateProduct(shop.id, user.id, productId, parseResult.data);
     return sendSuccess(res, product, 'Product updated successfully');
   } catch (error: any) {
-    return sendError(res, error.message || 'Failed to update product', 400);
+    const status = error.message?.toLowerCase().includes('not found') ? 404 : 400;
+    return sendError(res, error.message || 'Failed to update product', status);
   }
 }
 
@@ -75,6 +76,7 @@ export async function archiveProduct(req: Request, res: Response) {
     const result = await productsService.archiveProduct(shop.id, user.id, productId);
     return sendSuccess(res, result, result.message);
   } catch (error: any) {
-    return sendError(res, error.message || 'Failed to archive product', 400);
+    const status = error.message?.toLowerCase().includes('not found') ? 404 : 400;
+    return sendError(res, error.message || 'Failed to archive product', status);
   }
 }

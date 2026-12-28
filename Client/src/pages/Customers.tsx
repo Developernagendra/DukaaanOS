@@ -11,6 +11,8 @@ import {
   AlertCircle,
   CreditCard,
   IndianRupee,
+  CheckCircle2,
+  MessageCircle,
 } from 'lucide-react';
 import { apiRequest } from '../services/api.js';
 import { useLanguage } from '../context/LanguageContext.js';
@@ -19,6 +21,7 @@ import { Customer, CustomerModal } from '../components/CustomerModal.js';
 import { CustomerDetailModal } from '../components/CustomerDetailModal.js';
 import { RecordPaymentModal } from '../components/RecordPaymentModal.js';
 import { PaymentReceiptModal, PaymentReceiptData } from '../components/PaymentReceiptModal.js';
+import { Badge, Button, Card, EmptyState } from '../components/ui/index.js';
 
 export const Customers: React.FC = () => {
   const { t, language } = useLanguage();
@@ -85,91 +88,109 @@ export const Customers: React.FC = () => {
   }, [searchQuery, balanceFilter, page, activeShop]);
 
   // Derived metrics
-  const totalMarketUdhaar = customers.reduce((sum, c) => sum + Number(c.currentBalance || 0), 0);
-  const totalDebtors = customers.filter((c) => Number(c.currentBalance) > 0).length;
+  const totalMarketUdhaar = customers.reduce((sum, c) => sum + (Number(c.outstandingTotal ?? c.currentBalance) || 0), 0);
+  const totalDebtors = customers.filter((c) => (Number(c.outstandingTotal ?? c.currentBalance) || 0) > 0).length;
+
+  const openWhatsAppChat = (customer: Customer) => {
+    const cleanPhone = (customer.phone || '').replace(/\D/g, '').slice(-10);
+    if (!cleanPhone) return;
+    const shopName = activeShop?.name || 'our store';
+    const due = Number(customer.outstandingTotal ?? customer.currentBalance) || 0;
+    const msg =
+      due > 0
+        ? `Hello ${customer.name}, thank you for shopping with ${shopName}. Your pending payment balance is ₹${due.toFixed(2)}.`
+        : `Hello ${customer.name}, thank you for shopping with ${shopName}! Feel free to reply here for any assistance or new orders.`;
+    window.open(`https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Top Banner & Title */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <h1 className="text-2xl font-bold text-white tracking-tight">
+          <div className="flex items-center space-x-2.5">
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
               {t('customersTitle')}
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <Badge variant="neutral">
               {totalCount} {language === 'hi' ? 'ग्राहक' : 'Customers'}
-            </span>
+            </Badge>
           </div>
-          <p className="text-sm text-slate-400 mt-1">{t('customersSubtitle')}</p>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">{t('customersSubtitle')}</p>
         </div>
 
         <div className="flex items-center space-x-3">
-          <button
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={fetchCustomers}
-            className="p-2.5 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl border border-slate-800 transition-colors"
             title="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          </Button>
 
-          <button
+          <Button
+            variant="primary"
             onClick={() => {
               setEditingCustomer(null);
               setIsCustomerModalOpen(true);
             }}
-            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-semibold flex items-center space-x-2 transition-colors shadow-lg shadow-emerald-950/40"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 mr-1.5" />
             <span>{t('addCustomer')}</span>
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Total Customers */}
-        <div className="p-4 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-between">
+        <Card className="p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">
-              {language === 'hi' ? 'कुल पंजीकृत ग्राहक' : 'Total Registered Customers'}
+            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              {language === 'hi' ? 'कुल पंजीकृत ग्राहक' : 'Total Customers'}
             </span>
-            <div className="text-2xl font-bold text-white mt-1">{totalCount}</div>
+            <div className="text-2xl font-bold text-slate-900 mt-0.5">{totalCount}</div>
+            <p className="text-[11px] text-slate-400 mt-0.5">Directory count</p>
           </div>
-          <div className="p-3 bg-blue-500/10 text-blue-400 rounded-xl border border-blue-500/20">
-            <Users className="w-6 h-6" />
+          <div className="w-11 h-11 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center">
+            <Users className="w-5 h-5" />
           </div>
-        </div>
+        </Card>
 
         {/* Active Debtors */}
-        <div className="p-4 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-between">
+        <Card className="p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">
-              {language === 'hi' ? 'उधारी वाले ग्राहक' : 'Customers with Udhaar'}
+            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              {language === 'hi' ? 'उधारी वाले ग्राहक' : 'Active Debtors'}
             </span>
-            <div className="text-2xl font-bold text-rose-400 mt-1">{totalDebtors}</div>
+            <div className="text-2xl font-bold text-rose-600 mt-0.5">{totalDebtors}</div>
+            <p className="text-[11px] text-slate-400 mt-0.5">Pending settlement</p>
           </div>
-          <div className="p-3 bg-rose-500/10 text-rose-400 rounded-xl border border-rose-500/20">
-            <CreditCard className="w-6 h-6" />
+          <div className="w-11 h-11 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center">
+            <CreditCard className="w-5 h-5" />
           </div>
-        </div>
+        </Card>
 
         {/* Total Market Udhaar */}
-        <div className="p-4 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-between">
+        <Card className="p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">
-              {language === 'hi' ? 'बाज़ार की कुल उधारी' : 'Total Market Credit Due'}
+            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              {language === 'hi' ? 'बाज़ार की कुल उधारी' : 'Market Credit Due'}
             </span>
-            <div className="text-2xl font-bold text-amber-400 mt-1">₹{totalMarketUdhaar.toFixed(2)}</div>
+            <div className="text-2xl font-bold text-amber-600 font-mono mt-0.5">
+              ₹{totalMarketUdhaar.toFixed(2)}
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">To collect from customers</p>
           </div>
-          <div className="p-3 bg-amber-500/10 text-amber-400 rounded-xl border border-amber-500/20">
-            <IndianRupee className="w-6 h-6" />
+          <div className="w-11 h-11 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center">
+            <IndianRupee className="w-5 h-5" />
           </div>
-        </div>
+        </Card>
       </div>
 
       {/* Search and Filters Bar */}
-      <div className="p-4 bg-slate-900 border border-slate-800 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
+      <Card className="p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
         {/* Search */}
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -178,7 +199,7 @@ export const Customers: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={language === 'hi' ? 'नाम या 10-अंकों के मोबाइल से खोजें...' : 'Search by name or mobile...'}
-            className="w-full pl-10 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
           />
         </div>
 
@@ -188,8 +209,8 @@ export const Customers: React.FC = () => {
             onClick={() => setBalanceFilter('ALL')}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
               balanceFilter === 'ALL'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                : 'bg-slate-950 text-slate-400 border border-slate-800 hover:border-slate-700'
+                ? 'bg-indigo-600 text-white shadow-sm font-semibold'
+                : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
             }`}
           >
             {language === 'hi' ? 'सभी ग्राहक' : 'All Customers'}
@@ -199,8 +220,8 @@ export const Customers: React.FC = () => {
             onClick={() => setBalanceFilter('HAS_BALANCE')}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
               balanceFilter === 'HAS_BALANCE'
-                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                : 'bg-slate-950 text-slate-400 border border-slate-800 hover:border-slate-700'
+                ? 'bg-rose-600 text-white shadow-sm font-semibold'
+                : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
             }`}
           >
             {language === 'hi' ? 'उधारी वाले (Debtors)' : 'Has Udhaar'}
@@ -210,82 +231,80 @@ export const Customers: React.FC = () => {
             onClick={() => setBalanceFilter('SETTLED')}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
               balanceFilter === 'SETTLED'
-                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
-                : 'bg-slate-950 text-slate-400 border border-slate-800 hover:border-slate-700'
+                ? 'bg-emerald-600 text-white shadow-sm font-semibold'
+                : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
             }`}
           >
             {language === 'hi' ? 'चुकता खाते (No Due)' : 'Zero Balance'}
           </button>
         </div>
-      </div>
+      </Card>
 
       {/* Error alert */}
       {error && (
-        <div className="p-4 bg-rose-500/10 border border-rose-500/30 rounded-xl flex items-center space-x-3 text-rose-300 text-sm">
-          <AlertCircle className="w-5 h-5 flex-shrink-0 text-rose-400" />
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-center space-x-3 text-rose-700 text-xs">
+          <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-500" />
           <span>{error}</span>
         </div>
       )}
 
       {/* Customer List Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+      <Card className="overflow-hidden">
         {loading && customers.length === 0 ? (
           <div className="py-20 text-center">
-            <RefreshCw className="w-8 h-8 mx-auto text-emerald-400 animate-spin" />
-            <p className="text-sm text-slate-400 mt-3 font-medium">
+            <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+            <p className="text-xs text-slate-500 font-medium">
               {language === 'hi' ? 'ग्राहक सूची लोड हो रही है...' : 'Loading customers...'}
             </p>
           </div>
         ) : customers.length === 0 ? (
-          <div className="py-20 text-center space-y-3">
-            <div className="w-12 h-12 mx-auto rounded-full bg-slate-800 text-slate-500 flex items-center justify-center">
-              <Users className="w-6 h-6" />
-            </div>
-            <h3 className="text-base font-bold text-white">
-              {language === 'hi' ? 'कोई ग्राहक नहीं मिला' : 'No customers found'}
-            </h3>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
-              {searchQuery
-                ? language === 'hi'
-                  ? `"${searchQuery}" से मेल खाने वाला कोई ग्राहक नहीं है।`
-                  : `No customer matching "${searchQuery}".`
-                : language === 'hi'
-                ? 'अपनी दुकान के नियमित ग्राहकों को जोड़ें और उधारी खाता बही शुरू करें।'
-                : 'Add regular customers to begin tracking credit sales and ledger entries.'}
-            </p>
-            <button
-              onClick={() => {
-                setEditingCustomer(null);
-                setIsCustomerModalOpen(true);
+          <div className="py-16">
+            <EmptyState
+              icon={<Users className="w-10 h-10 text-slate-400" />}
+              title={language === 'hi' ? 'कोई ग्राहक नहीं मिला' : 'No Customers Found'}
+              description={
+                searchQuery
+                  ? language === 'hi'
+                    ? `"${searchQuery}" से मेल खाने वाला कोई ग्राहक नहीं है।`
+                    : `No customer matching "${searchQuery}".`
+                  : language === 'hi'
+                  ? 'अपनी दुकान के नियमित ग्राहकों को जोड़ें और उधारी खाता बही शुरू करें।'
+                  : 'Add regular customers to begin tracking credit sales and ledger entries.'
+              }
+              action={{
+                label: t('addCustomer'),
+                onClick: () => {
+                  setEditingCustomer(null);
+                  setIsCustomerModalOpen(true);
+                }
               }}
-              className="mt-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold inline-flex items-center space-x-1.5 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{t('addCustomer')}</span>
-            </button>
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-left text-xs text-slate-700">
               <thead>
-                <tr className="bg-slate-950/60 border-b border-slate-800 text-xs text-slate-400 uppercase tracking-wider font-mono">
-                  <th className="py-3.5 px-4 font-semibold">{language === 'hi' ? 'ग्राहक' : 'Customer'}</th>
-                  <th className="py-3.5 px-4 font-semibold">{language === 'hi' ? 'संपर्क' : 'Mobile / Address'}</th>
-                  <th className="py-3.5 px-4 font-semibold text-right">{language === 'hi' ? 'उधारी सीमा' : 'Credit Limit'}</th>
-                  <th className="py-3.5 px-4 font-semibold text-right">{language === 'hi' ? 'बकाया उधारी' : 'Outstanding Balance'}</th>
-                  <th className="py-3.5 px-4 font-semibold text-center">{language === 'hi' ? 'स्थिति' : 'Status'}</th>
-                  <th className="py-3.5 px-4 font-semibold text-right">{language === 'hi' ? 'कार्रवाई' : 'Actions'}</th>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+                  <th className="py-3 px-4">{language === 'hi' ? 'ग्राहक' : 'Customer'}</th>
+                  <th className="py-3 px-4">{language === 'hi' ? 'संपर्क' : 'Mobile / Address'}</th>
+                  <th className="py-3 px-4 text-right">{language === 'hi' ? 'कुल खरीदारी' : 'Total Purchases'}</th>
+                  <th className="py-3 px-4 text-right">{language === 'hi' ? 'बकाया राशि' : 'Outstanding'}</th>
+                  <th className="py-3 px-4 text-center">{language === 'hi' ? 'स्थिति' : 'Status'}</th>
+                  <th className="py-3 px-4 text-right">{language === 'hi' ? 'कार्रवाई' : 'Actions'}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 font-sans">
+              <tbody className="divide-y divide-slate-100">
                 {customers.map((c) => {
                   const bal = Number(c.currentBalance) || 0;
-                  const limit = Number(c.creditLimit) || 0;
+                  const pendingOrd = Number(c.pendingOrderAmount) || 0;
+                  const totalOut = Number(c.outstandingTotal ?? bal + pendingOrd) || 0;
+                  const totalPurch = Number(c.totalPurchases) || 0;
+                  const onlineCount = Number(c.onlineOrdersCount) || 0;
 
                   return (
                     <tr
                       key={c.id}
-                      className="hover:bg-slate-800/40 transition-colors group cursor-pointer"
+                      className="hover:bg-slate-50/80 transition-colors group cursor-pointer"
                       onClick={() => {
                         setSelectedCustomerId(c.id);
                         setIsDetailModalOpen(true);
@@ -294,15 +313,22 @@ export const Customers: React.FC = () => {
                       {/* Name */}
                       <td className="py-3 px-4">
                         <div className="flex items-center space-x-3">
-                          <div className="w-9 h-9 rounded-xl bg-slate-800 text-emerald-400 font-bold flex items-center justify-center border border-slate-700/60 flex-shrink-0">
+                          <div className="w-9 h-9 rounded-xl bg-slate-100 text-indigo-700 font-bold flex items-center justify-center flex-shrink-0">
                             {c.name.charAt(0).toUpperCase()}
                           </div>
                           <div>
-                            <div className="font-semibold text-white group-hover:text-emerald-400 transition-colors">
-                              {c.name}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors">
+                                {c.name}
+                              </span>
+                              {onlineCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                                  {onlineCount} Online Order{onlineCount > 1 ? 's' : ''}
+                                </span>
+                              )}
                             </div>
                             {c.notes && (
-                              <div className="text-[11px] text-slate-500 italic truncate max-w-xs">
+                              <div className="text-[11px] text-slate-400 italic truncate max-w-xs">
                                 "{c.notes}"
                               </div>
                             )}
@@ -313,57 +339,72 @@ export const Customers: React.FC = () => {
                       {/* Phone & Address */}
                       <td className="py-3 px-4">
                         <div className="space-y-0.5">
-                          <div className="font-mono text-xs text-slate-300 flex items-center space-x-1">
-                            <Phone className="w-3 h-3 text-slate-500" />
-                            <span>{c.phone}</span>
+                          <div className="font-mono text-xs text-slate-600 flex items-center space-x-1.5">
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            <span>{c.phone || '—'}</span>
+                            {c.isPhoneVerified && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-sans font-bold">
+                                <CheckCircle2 className="w-2.5 h-2.5" /> Verified
+                              </span>
+                            )}
                           </div>
                           {c.address && (
-                            <div className="text-[11px] text-slate-500 truncate max-w-xs">{c.address}</div>
+                            <div className="text-[11px] text-slate-400 truncate max-w-xs">{c.address}</div>
                           )}
                         </div>
                       </td>
 
-                      {/* Credit Limit */}
-                      <td className="py-3 px-4 text-right font-mono text-xs text-slate-400">
-                        {limit > 0 ? `₹${limit.toFixed(2)}` : '—'}
+                      {/* Total Purchases */}
+                      <td className="py-3 px-4 text-right font-mono text-xs font-semibold text-slate-700">
+                        ₹{totalPurch.toFixed(2)}
                       </td>
 
                       {/* Outstanding Balance */}
                       <td className="py-3 px-4 text-right font-mono">
                         <span
                           className={`text-sm font-bold ${
-                            bal > 0 ? 'text-rose-400' : 'text-emerald-400'
+                            totalOut > 0 ? 'text-rose-600' : 'text-emerald-600'
                           }`}
                         >
-                          ₹{bal.toFixed(2)}
+                          ₹{totalOut.toFixed(2)}
                         </span>
+                        {pendingOrd > 0 && (
+                          <div className="text-[10px] text-amber-600 font-sans">
+                            Online due: ₹{pendingOrd.toFixed(2)}
+                          </div>
+                        )}
                       </td>
 
                       {/* Status */}
                       <td className="py-3 px-4 text-center">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                            bal > 0
-                              ? 'bg-rose-500/10 text-rose-300 border border-rose-500/20'
-                              : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'
-                          }`}
-                        >
-                          {bal > 0 ? (language === 'hi' ? 'उधारी' : 'Due') : (language === 'hi' ? 'चुकता' : 'Settled')}
-                        </span>
+                        <Badge variant={totalOut > 0 ? 'danger' : 'success'} dot>
+                          {totalOut > 0 ? (language === 'hi' ? 'उधारी / देय' : 'Due') : (language === 'hi' ? 'चुकता' : 'Settled')}
+                        </Badge>
                       </td>
 
                       {/* Actions */}
                       <td
-                        className="py-3 px-4 text-right space-x-1"
+                        className="py-3 px-4 text-right space-x-1 whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
+                        {c.phone && (
+                          <button
+                            type="button"
+                            onClick={() => openWhatsAppChat(c)}
+                            className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold transition-colors inline-flex items-center space-x-1"
+                            title="Contact on WhatsApp"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span className="hidden xl:inline">WhatsApp</span>
+                          </button>
+                        )}
                         {bal > 0 && (
                           <button
                             onClick={() => {
                               setPaymentCustomer(c);
                               setIsPaymentModalOpen(true);
                             }}
-                            className="px-2.5 py-1 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-semibold transition-colors inline-flex items-center space-x-1"
+                            className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold transition-colors inline-flex items-center space-x-1"
                             title="Collect Payment"
                           >
                             <ArrowDownLeft className="w-3.5 h-3.5" />
@@ -376,7 +417,7 @@ export const Customers: React.FC = () => {
                             setEditingCustomer(c);
                             setIsCustomerModalOpen(true);
                           }}
-                          className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors inline-block"
+                          className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors inline-block"
                           title="Edit Customer"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
@@ -387,7 +428,7 @@ export const Customers: React.FC = () => {
                             setSelectedCustomerId(c.id);
                             setIsDetailModalOpen(true);
                           }}
-                          className="p-1.5 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-colors inline-block"
+                          className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors inline-block"
                           title="View Ledger"
                         >
                           <ChevronRight className="w-4 h-4" />
@@ -402,31 +443,31 @@ export const Customers: React.FC = () => {
         )}
 
         {totalCount > 50 && (
-          <div className="p-4 border-t border-slate-800 flex items-center justify-between text-xs">
-            <span className="text-slate-400">
+          <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+            <span>
               Page {page} of {Math.ceil(totalCount / 50)}
             </span>
             <div className="flex space-x-2">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1 bg-slate-800 disabled:opacity-40 text-slate-300 rounded hover:bg-slate-700 transition-colors"
               >
                 Previous
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={page >= Math.ceil(totalCount / 50)}
                 onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1 bg-slate-800 disabled:opacity-40 text-slate-300 rounded hover:bg-slate-700 transition-colors"
               >
                 Next
-              </button>
+              </Button>
             </div>
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Add / Edit Customer Modal */}
       <CustomerModal

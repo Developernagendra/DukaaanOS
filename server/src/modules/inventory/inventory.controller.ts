@@ -44,7 +44,9 @@ export async function adjustStock(req: Request, res: Response) {
     const user = req.user!;
     const parseResult = stockAdjustmentSchema.safeParse(req.body);
     if (!parseResult.success) {
-      return sendError(res, 'Validation error', 400, parseResult.error.format());
+      const firstIssue = parseResult.error.issues[0];
+      const errorMessage = firstIssue ? firstIssue.message : 'Validation error';
+      return sendError(res, errorMessage, 400, parseResult.error.format());
     }
 
     const result = await inventoryService.adjustStock(shop.id, user.id, parseResult.data);

@@ -1,0 +1,22 @@
+{
+  "requiredField": "This field is required.",
+  "invalidPhone": "Please enter a valid 10-digit Indian mobile number.",
+  "invalidEmail": "Please enter a valid email address.",
+  "invalidPin": "Please enter a valid 4–6 digit Security PIN.",
+  "deliveryAddressRequired": "Please fill in your complete delivery address and phone number.",
+  "percentMax100": "Percentage discount cannot exceed 100%.",
+  "cashLessThanTotal": "Tendered cash (₹{{tendered}}) is less than total payable (₹{{total}}).",
+  "invalidCardLast4": "Please enter a valid 4-digit card number ending.",
+  "splitPositiveRequired": "Enter a positive amount for both Cash and UPI in Split payment.",
+  "splitMismatch": "Split payments must equal ₹{{total}}. Current sum is ₹{{sum}}.",
+  "creditCustomerRequired": "Please link or add a customer for Credit / Udhaar sale.",
+  "upfrontNegative": "Upfront payment cannot be negative.",
+  "upfrontEqualsTotal": "Upfront payment equals total amount. Please select CASH or UPI instead.",
+  "stockExceeded": "Cannot exceed available stock of {{stock}} {{unit}}.",
+  "outOfStock": "\"{{name}}\" is out of stock.",
+  "failedToLoad": "Failed to load data. Please try again.",
+  "actionFailed": "Action failed. Please try again.",
+  "selectSizeFirst": "Please select your size first.",
+  "invalidCoupon": "Invalid coupon code.",
+  "checkoutFailed": "Checkout failed. Please try again."
+}

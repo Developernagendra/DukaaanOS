@@ -67,7 +67,8 @@ export async function updateCustomer(req: Request, res: Response) {
     const updated = await customersService.updateCustomer(shop.id, customerId, parseResult.data);
     return sendSuccess(res, updated, 'Customer updated successfully');
   } catch (error: any) {
-    return sendError(res, error.message || 'Failed to update customer', 400);
+    const status = error.message?.toLowerCase().includes('not found') ? 404 : 400;
+    return sendError(res, error.message || 'Failed to update customer', status);
   }
 }
 
@@ -176,19 +177,43 @@ export async function createLedgerAdjustment(req: Request, res: Response) {
     const parseResult = ledgerAdjustmentSchema.safeParse(req.body);
 
     if (!parseResult.success) {
-      return sendError(res, 'Validation error', 400, parseResult.error.format());
+      const firstIssue = parseResult.error.issues[0];
+      const message = firstIssue ? firstIssue.message : 'Validation error';
+      return sendError(res, message, 400, parseResult.error.format());
     }
+
+    const idempotencyKey =
+      (req.headers['x-idempotency-key'] as string) ||
+      (req.headers['idempotency-key'] as string) ||
+      parseResult.data.idempotencyKey ||
+      null;
 
     const result = await customersService.createLedgerAdjustment(
       shop.id,
       user.id,
       customerId,
-      parseResult.data
+      {
+        ...parseResult.data,
+        idempotencyKey,
+        ipAddress: req.ip || null,
+        userAgent: (req.headers['user-agent'] as string) || null,
+      }
     );
 
-    return sendSuccess(res, result, 'Ledger adjustment recorded successfully', 201);
+    const statusCode = result.isCached ? 200 : 201;
+    const message = result.isCached
+      ? 'Idempotent ledger adjustment retrieved'
+      : 'Ledger adjustment recorded successfully';
+    return sendSuccess(res, result.data, message, statusCode);
   } catch (error: any) {
-    return sendError(res, error.message || 'Failed to record ledger adjustment', 400);
+    const msg = error?.message || 'Failed to record ledger adjustment';
+    const lower = msg.toLowerCase();
+    const status = lower.includes('not found')
+      ? 404
+      : lower.includes('conflict') || lower.includes('concurrent') || lower.includes('already been used')
+      ? 409
+      : 400;
+    return sendError(res, msg, status);
   }
 }
 

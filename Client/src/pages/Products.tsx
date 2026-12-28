@@ -7,7 +7,6 @@ import {
   Eye,
   Edit2,
   Archive,
-  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
@@ -20,6 +19,8 @@ import { apiRequest } from '../services/api.js';
 import { ProductFormModal, ProductFormData } from '../components/ProductFormModal.js';
 import { CategoryModal } from '../components/CategoryModal.js';
 import { ProductDetailModal } from '../components/ProductDetailModal.js';
+import { Badge, Button, ConfirmModal, TableSkeleton } from '../components/ui/index.js';
+import { resolveMediaUrl } from '../utils/imageUtils.js';
 
 interface Category {
   id: string;
@@ -41,6 +42,10 @@ interface ProductItem {
   stockValuation: number;
   isActive: boolean;
   description: string | null;
+  imageUrl?: string | null;
+  images?: string[];
+  mrp?: number | string | null;
+  isMarketplaceListed?: boolean;
   batchNumber: string | null;
   expiryDate: string | null;
 }
@@ -74,6 +79,7 @@ export const Products: React.FC = () => {
   const [editingProduct, setEditingProduct] = useState<ProductFormData | null>(null);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [detailProductId, setDetailProductId] = useState<string | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<{ id: string; name: string } | null>(null);
 
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -116,14 +122,13 @@ export const Products: React.FC = () => {
     fetchProducts();
   }, [activeShop, page, search, selectedCategory, selectedStatus]);
 
-  const handleArchive = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to archive "${name}"? It will be removed from active billing but inventory history is preserved.`)) {
-      return;
-    }
+  const confirmArchive = async () => {
+    if (!archiveTarget) return;
 
     try {
-      await apiRequest(`/products/${id}`, { method: 'DELETE' });
-      setStatusBanner({ type: 'success', text: `Product "${name}" archived successfully.` });
+      await apiRequest(`/products/${archiveTarget.id}`, { method: 'DELETE' });
+      setStatusBanner({ type: 'success', text: `Product "${archiveTarget.name}" archived successfully.` });
+      setArchiveTarget(null);
       fetchProducts();
     } catch (err: any) {
       setStatusBanner({ type: 'error', text: err.message || 'Failed to archive product' });
@@ -131,60 +136,61 @@ export const Products: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-12">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-white flex items-center space-x-2">
-            <Package className="w-5 h-5 text-emerald-400" />
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 flex items-center space-x-2">
+            <Package className="w-6 h-6 text-indigo-600" />
             <span>{t('productsTitle')}</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">{t('productsSubtitle')}</p>
+          <p className="text-xs text-slate-500 mt-0.5">{t('productsSubtitle')}</p>
         </div>
 
-        <div className="flex items-center space-x-2">
-          <button
+        <div className="flex items-center space-x-2.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<FolderPlus className="w-4 h-4 text-indigo-600" />}
             onClick={() => setIsCategoryModalOpen(true)}
-            className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-3.5 py-2.5 rounded-xl border border-slate-700 flex items-center space-x-1.5 transition-colors"
           >
-            <FolderPlus className="w-4 h-4 text-emerald-400" />
-            <span>{t('manageCategories')}</span>
-          </button>
+            {t('manageCategories')}
+          </Button>
 
           {activeRole !== 'CASHIER' && (
-            <button
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Plus className="w-4 h-4" />}
               onClick={() => {
                 setEditingProduct(null);
                 setIsProductModalOpen(true);
               }}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center space-x-1.5 shadow-md shadow-emerald-900/30 transition-all"
             >
-              <Plus className="w-4 h-4" />
-              <span>{t('addProduct')}</span>
-            </button>
+              {t('addProduct')}
+            </Button>
           )}
         </div>
       </div>
 
       {statusBanner && (
         <div
-          className={`p-3 rounded-xl text-xs flex items-center justify-between ${
-            statusBanner.type === 'success'
-              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-              : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-          }`}
+          className={`p-3.5 rounded-xl text-xs flex items-center justify-between shadow-sm ${statusBanner.type === 'success'
+              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              : 'bg-rose-50 text-rose-700 border border-rose-200'
+            }`}
         >
           <div className="flex items-center space-x-2">
             {statusBanner.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-600" />
             ) : (
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600" />
             )}
-            <span>{statusBanner.text}</span>
+            <span className="font-medium">{statusBanner.text}</span>
           </div>
           <button
             onClick={() => setStatusBanner(null)}
-            className="text-slate-400 hover:text-white text-xs ml-4"
+            className="text-slate-400 hover:text-slate-700 text-xs ml-4 font-bold"
           >
             ✕
           </button>
@@ -192,7 +198,7 @@ export const Products: React.FC = () => {
       )}
 
       {/* Filter and Search Bar */}
-      <div className="bg-slate-900 border border-slate-800 p-3.5 rounded-2xl flex flex-col sm:flex-row gap-3 items-center justify-between shadow-sm">
+      <div className="bg-white border border-slate-200/80 p-3.5 rounded-xl flex flex-col sm:flex-row gap-3 items-center justify-between shadow-sm">
         {/* Search Input */}
         <div className="relative w-full sm:w-80">
           <input
@@ -203,7 +209,7 @@ export const Products: React.FC = () => {
               setSearch(e.target.value);
               setPage(1);
             }}
-            className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+            className="w-full bg-white border border-slate-300 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
           />
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
         </div>
@@ -217,7 +223,7 @@ export const Products: React.FC = () => {
               setSelectedCategory(e.target.value);
               setPage(1);
             }}
-            className="bg-slate-950 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500 flex-1 sm:flex-none"
+            className="bg-white border border-slate-300 text-slate-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 flex-1 sm:flex-none cursor-pointer"
           >
             <option value="">{t('allCategories')}</option>
             {categories.map((c) => (
@@ -234,7 +240,7 @@ export const Products: React.FC = () => {
               setSelectedStatus(e.target.value);
               setPage(1);
             }}
-            className="bg-slate-950 border border-slate-800 text-slate-300 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500 flex-1 sm:flex-none"
+            className="bg-white border border-slate-300 text-slate-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 flex-1 sm:flex-none cursor-pointer"
           >
             <option value="all">{t('allStatus')}</option>
             <option value="in_stock">{t('inStock')}</option>
@@ -246,53 +252,54 @@ export const Products: React.FC = () => {
       </div>
 
       {/* Products Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+      <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-sm">
         {isLoading ? (
-          <div className="py-20 text-center text-xs text-slate-400 flex flex-col items-center space-y-2">
-            <div className="w-6 h-6 border-2 border-emerald-500/20 border-t-emerald-500 rounded-full animate-spin" />
-            <span>Loading products catalog...</span>
+          <div className="p-4">
+            <TableSkeleton rows={8} cols={6} />
           </div>
         ) : !productsData || productsData.items.length === 0 ? (
           <div className="text-center py-16 px-4">
-            <div className="w-12 h-12 rounded-2xl bg-slate-800 text-slate-400 flex items-center justify-center mx-auto mb-3">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-3">
               <Package className="w-6 h-6" />
             </div>
-            <h3 className="text-sm font-bold text-slate-200">
+            <h3 className="text-sm font-bold text-slate-800">
               {language === 'hi' ? 'कोई सामान नहीं मिला' : 'No products found'}
             </h3>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto mt-1">
+            <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
               {search || selectedCategory || selectedStatus !== 'all'
                 ? 'Try adjusting your search query or filters to find what you are looking for.'
                 : 'Start building your inventory catalog by adding your first retail product.'}
             </p>
             {activeRole !== 'CASHIER' && (
-              <button
-                onClick={() => {
-                  setEditingProduct(null);
-                  setIsProductModalOpen(true);
-                }}
-                className="mt-4 inline-flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-xl transition-all"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{t('addProduct')}</span>
-              </button>
+              <div className="mt-4">
+                <Button
+                  size="sm"
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setIsProductModalOpen(true);
+                  }}
+                >
+                  {t('addProduct')}
+                </Button>
+              </div>
             )}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-xs saas-table">
               <thead>
-                <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 font-semibold uppercase tracking-wider text-[11px]">
-                  <th className="py-3 px-4">{t('productName')}</th>
-                  <th className="py-3 px-4">{t('category')}</th>
-                  <th className="py-3 px-4 text-right">{t('purchasePrice')}</th>
-                  <th className="py-3 px-4 text-right">{t('sellingPrice')}</th>
-                  <th className="py-3 px-4 text-center">{t('currentStock')}</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">{t('actions')}</th>
+                <tr>
+                  <th>{t('productName')}</th>
+                  <th>{t('category')}</th>
+                  <th className="text-right">{t('purchasePrice')}</th>
+                  <th className="text-right">{t('sellingPrice')}</th>
+                  <th className="text-center">{t('currentStock')}</th>
+                  <th className="text-center">Status</th>
+                  <th className="text-right">{t('actions')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80">
+              <tbody className="divide-y divide-slate-100">
                 {productsData.items.map((product) => {
                   const stock = Number(product.currentStock);
                   const threshold = Number(product.lowStockThreshold);
@@ -301,69 +308,95 @@ export const Products: React.FC = () => {
                   return (
                     <tr
                       key={product.id}
-                      className={`hover:bg-slate-800/40 transition-colors ${
-                        isArchived ? 'opacity-60 bg-slate-950/30' : ''
-                      }`}
+                      className={`hover:bg-slate-50/80 transition-colors ${isArchived ? 'opacity-60 bg-slate-50/40' : ''
+                        }`}
                     >
                       {/* Name & Identifiers */}
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-slate-100">{product.name}</div>
-                        <div className="flex items-center space-x-2 text-[10px] text-slate-400 mt-0.5">
-                          {product.sku && <span>SKU: {product.sku}</span>}
-                          {product.barcode && <span>• Barcode: {product.barcode}</span>}
+                      <td>
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-lg border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                            {product.imageUrl ? (
+                              <img
+                                src={resolveMediaUrl(product.imageUrl) || ''}
+                                alt={product.name}
+                                loading="lazy"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                }}
+                                className="w-full h-full object-contain p-0.5"
+                              />
+                            ) : (
+                              <Package className="w-4 h-4 text-slate-300" />
+                            )}
+                          </div>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setDetailProductId(product.id)}
+                              className="font-semibold text-slate-900 hover:text-emerald-700 text-left transition-colors"
+                            >
+                              {product.name}
+                            </button>
+                            <div className="flex items-center space-x-2 text-[10px] text-slate-400 mt-0.5">
+                              {product.sku && <span>SKU: {product.sku}</span>}
+                              {product.barcode && <span>• Barcode: {product.barcode}</span>}
+                              {Array.isArray(product.images) && product.images.length > 1 && (
+                                <span className="text-emerald-600 font-semibold">• {product.images.length} photos</span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
 
                       {/* Category */}
-                      <td className="py-3 px-4 text-slate-300">
-                        <span className="px-2 py-0.5 rounded bg-slate-800 text-[11px] font-medium">
+                      <td>
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-[11px] font-medium text-slate-700">
                           {product.category?.name || 'General'}
                         </span>
                       </td>
 
                       {/* Purchase Rate */}
-                      <td className="py-3 px-4 text-right text-slate-300 font-mono">
+                      <td className="text-right text-slate-600 font-mono">
                         ₹{Number(product.purchaseCost).toFixed(2)}
                       </td>
 
                       {/* Selling Price */}
-                      <td className="py-3 px-4 text-right font-bold text-emerald-400 font-mono">
+                      <td className="text-right font-bold text-emerald-600 font-mono">
                         ₹{Number(product.sellingPrice).toFixed(2)}
                       </td>
 
                       {/* Stock Level */}
-                      <td className="py-3 px-4 text-center font-bold text-white font-mono">
+                      <td className="text-center font-bold text-slate-900 font-mono">
                         {stock} <span className="text-[10px] text-slate-400 font-normal">{product.unit}</span>
                       </td>
 
                       {/* Status Badge */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="text-center">
                         {isArchived ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700">
+                          <Badge variant="neutral" size="sm">
                             Archived
-                          </span>
+                          </Badge>
                         ) : stock <= 0 ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
+                          <Badge variant="danger" size="sm" dot>
                             Out of Stock
-                          </span>
+                          </Badge>
                         ) : stock <= threshold ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 inline-flex items-center space-x-1">
-                            <AlertTriangle className="w-3 h-3" />
-                            <span>Low Stock</span>
-                          </span>
+                          <Badge variant="warning" size="sm" dot>
+                            Low Stock
+                          </Badge>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                          <Badge variant="success" size="sm" dot>
                             In Stock
-                          </span>
+                          </Badge>
                         )}
                       </td>
 
                       {/* Actions */}
-                      <td className="py-3 px-4 text-right space-x-1 whitespace-nowrap">
+                      <td className="text-right space-x-1 whitespace-nowrap">
                         <button
                           onClick={() => setDetailProductId(product.id)}
                           title="View Details & Movement"
-                          className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+                          className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
                         >
                           <Eye className="w-4 h-4" />
                         </button>
@@ -382,21 +415,25 @@ export const Products: React.FC = () => {
                                   sellingPrice: Number(product.sellingPrice),
                                   lowStockThreshold: Number(product.lowStockThreshold),
                                   description: product.description,
+                                  mrp: product.mrp != null ? Number(product.mrp) : null,
+                                  imageUrl: product.imageUrl || null,
+                                  images: Array.isArray(product.images) ? product.images : [],
+                                  isMarketplaceListed: product.isMarketplaceListed !== false,
                                   expiryDate: product.expiryDate,
                                   batchNumber: product.batchNumber,
                                 });
                                 setIsProductModalOpen(true);
                               }}
                               title="Edit Product"
-                              className="p-1.5 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-lg transition-colors"
                             >
                               <Edit2 className="w-4 h-4" />
                             </button>
                             {product.isActive && (
                               <button
-                                onClick={() => handleArchive(product.id, product.name)}
+                                onClick={() => setArchiveTarget({ id: product.id, name: product.name })}
                                 title="Archive Product"
-                                className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg transition-colors"
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors"
                               >
                                 <Archive className="w-4 h-4" />
                               </button>
@@ -414,7 +451,7 @@ export const Products: React.FC = () => {
 
         {/* Pagination Bar */}
         {productsData && productsData.pagination.totalPages > 1 && (
-          <div className="p-3 border-t border-slate-800 bg-slate-950/40 flex items-center justify-between text-xs text-slate-400">
+          <div className="p-3.5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs text-slate-500">
             <div>
               Showing {productsData.items.length} of {productsData.pagination.total} products
             </div>
@@ -422,17 +459,17 @@ export const Products: React.FC = () => {
               <button
                 disabled={page <= 1}
                 onClick={() => setPage(page - 1)}
-                className="p-1.5 rounded-lg border border-slate-800 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="px-2 py-1 font-semibold text-slate-200">
+              <span className="px-2.5 py-1 font-semibold text-slate-700">
                 Page {page} of {productsData.pagination.totalPages}
               </span>
               <button
                 disabled={page >= productsData.pagination.totalPages}
                 onClick={() => setPage(page + 1)}
-                className="p-1.5 rounded-lg border border-slate-800 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -440,6 +477,17 @@ export const Products: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Confirmation Modal for Archiving */}
+      <ConfirmModal
+        isOpen={!!archiveTarget}
+        title="Archive Product"
+        message={`Are you sure you want to archive "${archiveTarget?.name}"? It will be removed from POS billing, but its previous sales and stock records are preserved.`}
+        confirmLabel="Archive"
+        variant="danger"
+        onClose={() => setArchiveTarget(null)}
+        onConfirm={confirmArchive}
+      />
 
       {/* Modals */}
       <ProductFormModal

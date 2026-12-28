@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { createShopSchema, updateShopSchema, addStaffSchema } from './shops.validation.js';
+import { createShopSchema, updateShopSchema, updateShopStatusSchema, addStaffSchema } from './shops.validation.js';
 import * as shopsService from './shops.service.js';
 import { sendSuccess, sendError } from '../../utils/apiResponse.js';
 
@@ -63,6 +63,25 @@ export async function updateShop(req: Request, res: Response) {
   }
 }
 
+export async function updateShopStatus(req: Request, res: Response) {
+  try {
+    if (!req.user) {
+      return sendError(res, 'Unauthorized', 401);
+    }
+
+    const shopId = req.params.id as string;
+    const parseResult = updateShopStatusSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return sendError(res, 'Validation error', 400, parseResult.error.format());
+    }
+
+    const updated = await shopsService.updateShopAvailability(shopId, req.user.id, parseResult.data.isOpen);
+    return sendSuccess(res, updated, `Shop is now ${updated.isOpen ? 'OPEN' : 'CLOSED'}`);
+  } catch (error: any) {
+    return sendError(res, error.message || 'Failed to update shop status', 400);
+  }
+}
+
 export async function listMembers(req: Request, res: Response) {
   try {
     const shopId = req.params.id as string;
@@ -99,6 +118,16 @@ export async function getDashboardStats(req: Request, res: Response) {
     return sendSuccess(res, stats, 'Dashboard stats retrieved');
   } catch (error: any) {
     return sendError(res, error.message || 'Failed to get stats', 500);
+  }
+}
+
+export async function getSubscriptionOverview(req: Request, res: Response) {
+  try {
+    const shopId = req.params.id as string;
+    const data = await shopsService.getShopSubscriptionOverview(shopId);
+    return sendSuccess(res, data, 'Shop subscription overview retrieved');
+  } catch (error: any) {
+    return sendError(res, error.message || 'Failed to load subscription details', 500);
   }
 }
 

@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../app.js';
-import { prisma } from '../config/prisma.js';
+import { setupTestDB, teardownTestDB } from './testHelper.js';
 
 describe('Phase 6: DukaanOS Dashboard, Analytics & Reports Integration Tests', () => {
   let ownerAToken = '';
@@ -16,24 +16,7 @@ describe('Phase 6: DukaanOS Dashboard, Analytics & Reports Integration Tests', (
   let supplierAId = '';
 
   beforeAll(async () => {
-    // Clean test database
-    await prisma.expense.deleteMany();
-    await prisma.supplierPayment.deleteMany();
-    await prisma.supplierLedgerEntry.deleteMany();
-    await prisma.purchaseItem.deleteMany();
-    await prisma.purchase.deleteMany();
-    await prisma.supplier.deleteMany();
-    await prisma.customerLedgerEntry.deleteMany();
-    await prisma.payment.deleteMany();
-    await prisma.saleItem.deleteMany();
-    await prisma.sale.deleteMany();
-    await prisma.idempotencyKey.deleteMany();
-    await prisma.stockMovement.deleteMany();
-    await prisma.product.deleteMany();
-    await prisma.customer.deleteMany();
-    await prisma.shopMember.deleteMany();
-    await prisma.shop.deleteMany();
-    await prisma.user.deleteMany();
+    await setupTestDB();
 
     // 1. Register Owner A with Shop A
     const resA = await request(app)
@@ -462,4 +445,9 @@ describe('Phase 6: DukaanOS Dashboard, Analytics & Reports Integration Tests', (
     expect([403, 404]).toContain(res.status);
     expect(res.body.success).toBe(false);
   });
+
+  afterAll(async () => {
+    await teardownTestDB();
+  });
 });
+

@@ -1,13 +1,16 @@
-import { ShopMember, User, Shop, Role } from '@prisma/client';
+import { IUser, IShop, IShopMember, Role } from '../models/index.js';
 
 declare global {
   namespace Express {
     interface Request {
-      user?: User;
-      shop?: Shop;
-      shopMember?: ShopMember & { shop: Shop };
-      membership?: ShopMember & { shop: Shop };
+      user?: IUser | any;
+      authScope?: 'VERIFIED' | 'MOBILE_GUEST';
+      guestSessionId?: string;
+      shop?: IShop | any;
+      shopMember?: (IShopMember & { shop?: IShop }) | any;
+      membership?: (IShopMember & { shop?: IShop }) | any;
       activeRole?: Role;
+      rawBody?: string;
       params: Record<string, string>;
     }
   }

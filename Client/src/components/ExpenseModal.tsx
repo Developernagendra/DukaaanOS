@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { X, Wallet, AlertCircle, Save } from 'lucide-react';
 import { apiRequest } from '../services/api.js';
-import { useLanguage } from '../context/LanguageContext.js';
 import { Supplier } from './SupplierModal.js';
+import { Button } from './ui/index.js';
 
 export interface Expense {
   id: string;
@@ -45,7 +45,6 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   onSuccess,
   expense,
 }) => {
-  const { t } = useLanguage();
   const isEditing = Boolean(expense);
 
   const [title, setTitle] = useState('');
@@ -102,13 +101,12 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
     setError(null);
 
     const numAmount = parseFloat(amount);
-    if (isNaN(numAmount) || numAmount <= 0) {
-      setError('Please enter a valid expense amount greater than zero');
+    if (title.trim().length < 2) {
+      setError('Expense Title / Reason must be at least 2 characters');
       return;
     }
-
-    if (!title.trim()) {
-      setError('Expense title / description is required');
+    if (isNaN(numAmount) || !Number.isFinite(numAmount) || numAmount <= 0) {
+      setError('Please enter a valid expense amount greater than zero');
       return;
     }
 
@@ -120,11 +118,11 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         category,
         amount: numAmount,
         paymentMethod,
-        expenseDate,
-        payeeName: payeeName.trim() || null,
-        supplierId: supplierId || null,
-        referenceNumber: referenceNumber.trim() || null,
-        notes: notes.trim() || null,
+        expenseDate: new Date(expenseDate).toISOString(),
+        payeeName: payeeName.trim() || undefined,
+        supplierId: supplierId || undefined,
+        referenceNumber: referenceNumber.trim() || undefined,
+        notes: notes.trim() || undefined,
       };
 
       if (isEditing && expense) {
@@ -142,72 +140,72 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Failed to record expense');
+      setError(err.message || 'Failed to save expense');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
+      <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-800 bg-slate-950/60">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
           <div className="flex items-center space-x-3">
-            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
               <Wallet className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">
-                {isEditing ? t('editExpense') : t('addExpense')}
+              <h2 className="text-sm font-bold text-slate-900">
+                {isEditing ? 'Edit Expense Record' : 'Record Operating Expense'}
               </h2>
-              <p className="text-xs text-slate-400">
-                Track daily store running overheads and expenses
+              <p className="text-xs text-slate-500">
+                {isEditing ? 'Update transaction details' : 'Log tea, rent, electricity, packaging or store costs'}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1">
           {error && (
-            <div className="flex items-center space-x-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center space-x-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-500" />
               <span>{error}</span>
             </div>
           )}
 
           {/* Title */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-              Expense Title / Description <span className="text-rose-500">*</span>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Expense Title / Purpose *
             </label>
             <input
               type="text"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Shop monthly rent, Tea & snacks for staff"
-              className="w-full px-3.5 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-white text-xs placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500/50"
+              placeholder="e.g. Chai / Samosa for staff, July Shop Electricity Bill"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Category */}
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                {t('expenseCategory')} <span className="text-rose-500">*</span>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Category *
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/50"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
               >
                 {CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -219,11 +217,11 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
 
             {/* Amount */}
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                {t('expenseAmount')} <span className="text-rose-500">*</span>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Amount (₹) *
               </label>
               <div className="relative">
-                <span className="absolute inset-y-0 left-0 pl-3 flex items-center font-bold text-slate-400 text-xs">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">
                   ₹
                 </span>
                 <input
@@ -234,7 +232,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0.00"
-                  className="w-full pl-7 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white font-mono text-sm font-bold placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500/50"
+                  className="w-full pl-7 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 font-mono font-bold placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
                 />
               </div>
             </div>
@@ -243,32 +241,32 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Payment Method */}
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                {t('paymentMethod')}
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Payment Method
               </label>
               <select
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value as any)}
-                className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/50"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
               >
-                <option value="CASH">Cash (नकद)</option>
-                <option value="UPI">UPI / QR Code</option>
-                <option value="BANK_TRANSFER">Bank Transfer / NEFT</option>
-                <option value="CARD">Card / Cheque</option>
+                <option value="CASH">Cash (दुकान गल्ला)</option>
+                <option value="UPI">UPI (गूगल पे / फोनपे)</option>
+                <option value="BANK_TRANSFER">Bank Transfer (बैंक खाता)</option>
+                <option value="CARD">Card / Other</option>
               </select>
             </div>
 
             {/* Expense Date */}
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                {t('expenseDate')}
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Expense Date
               </label>
               <input
                 type="date"
                 required
                 value={expenseDate}
                 onChange={(e) => setExpenseDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/50"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
               />
             </div>
           </div>
@@ -276,29 +274,29 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Payee Name */}
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                {t('payeeName')} (Optional)
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Paid To (Person / Shop)
               </label>
               <input
                 type="text"
                 value={payeeName}
                 onChange={(e) => setPayeeName(e.target.value)}
-                placeholder="e.g. Ramprasad Landlord"
-                className="w-full px-3 py-2 bg-slate-800/80 border border-slate-700 rounded-xl text-white text-xs placeholder-slate-500"
+                placeholder="e.g. Sharma Tea Stall / Electrician"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
               />
             </div>
 
             {/* Link to Supplier */}
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                Link to Supplier (Optional)
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Link Vendor (Optional)
               </label>
               <select
                 value={supplierId}
                 onChange={(e) => setSupplierId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
               >
-                <option value="">-- None / General Payee --</option>
+                <option value="">No vendor linked</option>
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -308,52 +306,52 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             </div>
           </div>
 
-          {/* Reference # */}
+          {/* Reference Number */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-              Reference / Receipt / Voucher # (Optional)
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Bill / Receipt / UTR Reference #
             </label>
             <input
               type="text"
               value={referenceNumber}
               onChange={(e) => setReferenceNumber(e.target.value)}
-              placeholder="e.g. RTGS-RENT-1026, Bill #8821"
-              className="w-full px-3 py-2 bg-slate-800/80 border border-slate-700 rounded-xl text-white text-xs placeholder-slate-500"
+              placeholder="e.g. REC-9941, EBILL-202307"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 font-mono placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
             />
           </div>
 
           {/* Notes */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-              Notes (Optional)
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Notes
             </label>
-            <textarea
-              rows={2}
+            <input
+              type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Paid in cash to electrician for counter light fitting"
-              className="w-full px-3 py-2 bg-slate-800/80 border border-slate-700 rounded-xl text-white text-xs placeholder-slate-500"
+              placeholder="Private note for audit..."
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
             />
           </div>
 
-          {/* Footer Buttons */}
-          <div className="pt-2 flex items-center justify-end space-x-3 border-t border-slate-800">
-            <button
+          {/* Footer Actions */}
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end space-x-3">
+            <Button
               type="button"
+              variant="secondary"
               onClick={onClose}
               disabled={loading}
-              className="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white"
             >
-              {t('cancel')}
-            </button>
-            <button
+              Cancel
+            </Button>
+            <Button
               type="submit"
-              disabled={loading}
-              className="flex items-center space-x-2 px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 active:scale-95 transition-all shadow-lg shadow-rose-900/30 disabled:opacity-50"
+              variant="primary"
+              isLoading={loading}
             >
-              <Save className="w-4 h-4" />
-              <span>{loading ? 'Recording...' : isEditing ? t('save') : 'Record Expense'}</span>
-            </button>
+              <Save className="w-4 h-4 mr-1.5" />
+              <span>{isEditing ? 'Save Changes' : 'Record Expense'}</span>
+            </Button>
           </div>
         </form>
       </div>

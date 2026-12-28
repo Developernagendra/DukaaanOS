@@ -12,6 +12,7 @@ import { useLanguage } from '../context/LanguageContext.js';
 import { useAuth } from '../context/AuthContext.js';
 import { NewPurchaseModal } from '../components/NewPurchaseModal.js';
 import { PurchaseDetailModal } from '../components/PurchaseDetailModal.js';
+import { Badge, Button, Card, EmptyState } from '../components/ui/index.js';
 
 export const Purchases: React.FC = () => {
   const { t } = useLanguage();
@@ -95,89 +96,89 @@ export const Purchases: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Top Banner & Title */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <h1 className="text-2xl font-bold text-white tracking-tight">
-              {t('purchasesTitle')} {totalCount > 0 && <span className="text-slate-400 text-lg font-normal">({totalCount})</span>}
+          <div className="flex items-center space-x-2.5">
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+              {t('purchasesTitle')}
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-              Phase 5
-            </span>
+            <Badge variant="neutral">
+              {totalCount} Bills
+            </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             {t('purchasesSubtitle')}
           </p>
         </div>
 
-        <button
+        <Button
+          variant="primary"
           onClick={() => setIsNewModalOpen(true)}
-          className="flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm shadow-lg shadow-blue-900/30 transition-all active:scale-95"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4 mr-1.5" />
           <span>{t('newPurchase')}</span>
-        </button>
+        </Button>
       </div>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         {/* Total Purchases Value */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900/90 to-blue-950/20 border border-slate-800 shadow-xl">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <Card className="p-4">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Total Purchased (कुल खरीद)
           </span>
-          <p className="text-2xl font-bold font-mono text-white mt-1">
+          <p className="text-2xl font-bold font-mono text-slate-900 mt-1">
             ₹{summary.totalPurchasedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </p>
-          <span className="text-xs text-slate-400 mt-1 block">
+          <span className="text-[11px] text-slate-400 mt-1 block">
             {summary.totalCompletedPurchases} confirmed bills
           </span>
-        </div>
+        </Card>
 
         {/* Total Paid */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900/90 to-emerald-950/20 border border-slate-800 shadow-xl">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <Card className="p-4">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Total Paid (रुपये दिए)
           </span>
-          <p className="text-2xl font-bold font-mono text-emerald-400 mt-1">
+          <p className="text-2xl font-bold font-mono text-emerald-600 mt-1">
             ₹{summary.totalPaidAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </p>
-          <span className="text-xs text-slate-400 mt-1 block">
+          <span className="text-[11px] text-slate-400 mt-1 block">
             Disbursed at billing or settlement
           </span>
-        </div>
+        </Card>
 
         {/* Total Outstanding Due */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900/90 to-amber-950/20 border border-slate-800 shadow-xl">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <Card className="p-4">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Pending Vendor Dues
           </span>
-          <p className="text-2xl font-bold font-mono text-amber-400 mt-1">
+          <p className="text-2xl font-bold font-mono text-amber-600 mt-1">
             ₹{summary.totalDueAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </p>
-          <span className="text-xs text-slate-400 mt-1 block">
+          <span className="text-[11px] text-slate-400 mt-1 block">
             Remaining credit to pay
           </span>
-        </div>
+        </Card>
 
         {/* Total Confirmed Invoices */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900/90 to-indigo-950/20 border border-slate-800 shadow-xl">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Received Stock Bills
+        <Card className="p-4">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Stock Bills Received
           </span>
-          <p className="text-2xl font-bold font-mono text-indigo-300 mt-1">
+          <p className="text-2xl font-bold font-mono text-indigo-600 mt-1">
             {summary.totalCompletedPurchases}
           </p>
-          <span className="text-xs text-slate-400 mt-1 block">
+          <span className="text-[11px] text-slate-400 mt-1 block">
             Stock movements audited
           </span>
-        </div>
+        </Card>
       </div>
 
       {/* Search & Filters Bar */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 p-3 bg-slate-900/70 border border-slate-800 rounded-2xl">
+      <Card className="p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-sm">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -185,7 +186,7 @@ export const Purchases: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search invoice #, vendor name..."
-            className="w-full pl-9 pr-4 py-2 bg-slate-800/80 border border-slate-700/80 rounded-xl text-white text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+            className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors"
           />
         </div>
 
@@ -194,7 +195,7 @@ export const Purchases: React.FC = () => {
           <select
             value={paymentStatus}
             onChange={(e) => setPaymentStatus(e.target.value)}
-            className="px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs"
+            className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-slate-700 text-xs focus:outline-none focus:border-indigo-600"
           >
             <option value="all">All Payments</option>
             <option value="PAID">Fully Paid</option>
@@ -206,10 +207,13 @@ export const Purchases: React.FC = () => {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs"
+            className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-slate-700 text-xs focus:outline-none focus:border-indigo-600"
           >
-            <option value="all">All Status</option>
-            <option value="COMPLETED">Completed</option>
+            <option value="all">All Order Status</option>
+            <option value="ORDERED">Ordered (Pending Receipt)</option>
+            <option value="PARTIALLY_RECEIVED">Partially Received</option>
+            <option value="COMPLETED">Completed (Fully Received)</option>
+            <option value="DRAFT">Draft Order</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
 
@@ -218,172 +222,254 @@ export const Purchases: React.FC = () => {
             type="date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
-            className="px-2.5 py-1.5 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs"
+            className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-slate-700 text-xs focus:outline-none focus:border-indigo-600"
             title="Start Date"
           />
           <input
             type="date"
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
-            className="px-2.5 py-1.5 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs"
+            className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-slate-700 text-xs focus:outline-none focus:border-indigo-600"
             title="End Date"
           />
 
-          <button
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={fetchPurchases}
-            className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-400 hover:text-white transition-colors"
             title="Refresh"
           >
             <RefreshCw className="w-4 h-4" />
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
 
-      {/* Main Table */}
-      <div className="border border-slate-800 rounded-2xl bg-slate-900/60 overflow-hidden shadow-xl">
+      {/* Main Table / Mobile Cards */}
+      <Card className="overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-400 text-xs">
-            <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-500" />
+          <div className="p-12 text-center text-slate-500 text-xs">
+            <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" />
             Loading purchase records...
           </div>
         ) : error ? (
-          <div className="p-8 text-center text-rose-400 text-xs flex items-center justify-center space-x-2">
+          <div className="p-8 text-center text-rose-600 text-xs flex items-center justify-center space-x-2">
             <AlertCircle className="w-4 h-4" />
             <span>{error}</span>
           </div>
         ) : purchases.length === 0 ? (
-          <div className="p-12 text-center text-slate-500 space-y-3">
-            <ShoppingCart className="w-10 h-10 mx-auto text-slate-600" />
-            <p className="text-sm font-semibold text-slate-400">No purchase records found</p>
-            <p className="text-xs text-slate-500">
-              Record new inventory arrivals by entering your vendor purchase bills.
-            </p>
-            <button
-              onClick={() => setIsNewModalOpen(true)}
-              className="mt-2 inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Record First Purchase</span>
-            </button>
+          <div className="py-16">
+            <EmptyState
+              icon={<ShoppingCart className="w-10 h-10 text-slate-400" />}
+              title="No Purchase Records Found"
+              description="Record new inventory arrivals by entering your vendor purchase bills."
+              action={{
+                label: 'Record First Purchase',
+                onClick: () => setIsNewModalOpen(true)
+              }}
+            />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950/80 text-slate-400 uppercase tracking-wider border-b border-slate-800 font-semibold">
-                <tr>
-                  <th className="py-3.5 px-4">Bill # & Vendor Ref</th>
-                  <th className="py-3.5 px-4">Supplier</th>
-                  <th className="py-3.5 px-4">Date</th>
-                  <th className="py-3.5 px-4 text-right">Bill Total</th>
-                  <th className="py-3.5 px-4 text-right">Paid</th>
-                  <th className="py-3.5 px-4 text-right">Due Balance</th>
-                  <th className="py-3.5 px-4 text-center">Payment Status</th>
-                  <th className="py-3.5 px-4 text-center">Status</th>
-                  <th className="py-3.5 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60 font-mono">
-                {purchases.map((p) => {
-                  const isCancelled = p.status === 'CANCELLED';
+          <>
+            {/* Desktop / Tablet Table View */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-700">
+                <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider border-b border-slate-200 text-[11px] font-semibold">
+                  <tr>
+                    <th className="py-3 px-4">Bill # & Vendor Ref</th>
+                    <th className="py-3 px-4">Supplier</th>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4 text-right">Bill Total</th>
+                    <th className="py-3 px-4 text-right">Paid</th>
+                    <th className="py-3 px-4 text-right">Due Balance</th>
+                    <th className="py-3 px-4 text-center">Payment Status</th>
+                    <th className="py-3 px-4 text-center">Order Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono">
+                  {purchases.map((p) => {
+                    return (
+                      <tr
+                        key={p.id}
+                        onClick={() => handleOpenDetail(p.id)}
+                        className="hover:bg-slate-50/80 cursor-pointer transition-colors"
+                      >
+                        <td className="py-3.5 px-4">
+                          <span className="font-bold text-indigo-600 hover:underline block text-sm">
+                            #{p.invoiceNumber}
+                          </span>
+                          {p.supplierInvoiceNumber && (
+                            <span className="text-[10px] text-slate-400 font-sans block">
+                              Ref: {p.supplierInvoiceNumber}
+                            </span>
+                          )}
+                        </td>
 
-                  return (
-                    <tr
-                      key={p.id}
-                      onClick={() => handleOpenDetail(p.id)}
-                      className="hover:bg-slate-800/40 cursor-pointer transition-colors"
-                    >
-                      <td className="py-3.5 px-4">
-                        <span className="font-bold text-blue-400 hover:underline block text-sm">
+                        <td className="py-3.5 px-4 font-sans">
+                          <span className="font-semibold text-slate-900 block">
+                            {p.supplier?.name || 'Direct Cash Vendor'}
+                          </span>
+                          {p.supplier?.phone && (
+                            <span className="text-[11px] text-slate-500 font-mono">
+                              {p.supplier.phone}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-slate-500">
+                          {new Date(p.purchaseDate).toLocaleDateString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right font-bold text-slate-900 text-sm">
+                          ₹{Number(p.totalAmount).toFixed(2)}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right text-emerald-600">
+                          ₹{Number(p.paidAmount).toFixed(2)}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right font-bold">
+                          {Number(p.dueAmount) > 0 ? (
+                            <span className="text-amber-600">₹{Number(p.dueAmount).toFixed(2)}</span>
+                          ) : (
+                            <span className="text-slate-400">₹0.00</span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-center font-sans">
+                          <Badge
+                            variant={
+                              p.paymentStatus === 'PAID'
+                                ? 'success'
+                                : p.paymentStatus === 'PARTIAL'
+                                ? 'warning'
+                                : 'danger'
+                            }
+                            size="sm"
+                          >
+                            {p.paymentStatus}
+                          </Badge>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-center font-sans">
+                          <Badge
+                            variant={
+                              p.status === 'COMPLETED'
+                                ? 'success'
+                                : p.status === 'ORDERED'
+                                ? 'warning'
+                                : p.status === 'PARTIALLY_RECEIVED'
+                                ? 'indigo'
+                                : p.status === 'CANCELLED'
+                                ? 'danger'
+                                : 'neutral'
+                            }
+                            size="sm"
+                            dot
+                          >
+                            {p.status}
+                          </Badge>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right font-sans">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenDetail(p.id);
+                            }}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                            title="View Bill Details"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Card List View */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {purchases.map((p) => {
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => handleOpenDetail(p.id)}
+                    className="p-4 space-y-3 cursor-pointer hover:bg-slate-50 active:bg-slate-100 transition-colors"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-mono font-bold text-indigo-600 block text-sm">
                           #{p.invoiceNumber}
                         </span>
-                        {p.supplierInvoiceNumber && (
-                          <span className="text-[10px] text-slate-400 font-sans block">
-                            Ref: {p.supplierInvoiceNumber}
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 font-sans">
-                        <span className="font-semibold text-white block">
+                        <span className="font-sans font-semibold text-slate-900 text-xs">
                           {p.supplier?.name || 'Direct Cash Vendor'}
                         </span>
-                        {p.supplier?.phone && (
-                          <span className="text-[11px] text-slate-500 font-mono">
-                            {p.supplier.phone}
-                          </span>
-                        )}
-                      </td>
+                      </div>
+                      <Badge
+                        variant={
+                          p.status === 'COMPLETED'
+                            ? 'success'
+                            : p.status === 'ORDERED'
+                            ? 'warning'
+                            : p.status === 'PARTIALLY_RECEIVED'
+                            ? 'indigo'
+                            : p.status === 'CANCELLED'
+                            ? 'danger'
+                            : 'neutral'
+                        }
+                        size="sm"
+                        dot
+                      >
+                        {p.status}
+                      </Badge>
+                    </div>
 
-                      <td className="py-3.5 px-4 text-slate-400">
-                        {new Date(p.purchaseDate).toLocaleDateString('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </td>
-
-                      <td className="py-3.5 px-4 text-right font-bold text-white text-sm">
-                        ₹{Number(p.totalAmount).toFixed(2)}
-                      </td>
-
-                      <td className="py-3.5 px-4 text-right text-emerald-400">
-                        ₹{Number(p.paidAmount).toFixed(2)}
-                      </td>
-
-                      <td className="py-3.5 px-4 text-right font-bold">
-                        {Number(p.dueAmount) > 0 ? (
-                          <span className="text-amber-400">₹{Number(p.dueAmount).toFixed(2)}</span>
-                        ) : (
-                          <span className="text-slate-500">₹0.00</span>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 text-center font-sans">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                            p.paymentStatus === 'PAID'
-                              ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'
-                              : p.paymentStatus === 'PARTIAL'
-                              ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
-                              : 'bg-rose-500/10 text-rose-300 border border-rose-500/20'
-                          }`}
-                        >
-                          {p.paymentStatus}
+                    <div className="grid grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-xl text-center text-xs">
+                      <div>
+                        <span className="text-[10px] text-slate-400 block uppercase">Total</span>
+                        <span className="font-mono font-bold text-slate-900">₹{Number(p.totalAmount).toFixed(0)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block uppercase">Paid</span>
+                        <span className="font-mono font-semibold text-emerald-600">₹{Number(p.paidAmount).toFixed(0)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block uppercase">Due</span>
+                        <span className={`font-mono font-bold ${Number(p.dueAmount) > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
+                          ₹{Number(p.dueAmount).toFixed(0)}
                         </span>
-                      </td>
+                      </div>
+                    </div>
 
-                      <td className="py-3.5 px-4 text-center font-sans">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
-                            isCancelled
-                              ? 'bg-rose-500/10 text-rose-300 border border-rose-500/20'
-                              : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'
-                          }`}
-                        >
-                          {p.status}
-                        </span>
-                      </td>
-
-                      <td className="py-3.5 px-4 text-right font-sans">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenDetail(p.id);
-                          }}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                          title="View Bill Details"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 font-sans">
+                      <span>{new Date(p.purchaseDate).toLocaleDateString('en-IN')}</span>
+                      <Badge
+                        variant={
+                          p.paymentStatus === 'PAID'
+                            ? 'success'
+                            : p.paymentStatus === 'PARTIAL'
+                            ? 'warning'
+                            : 'danger'
+                        }
+                        size="sm"
+                      >
+                        {p.paymentStatus}
+                      </Badge>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )}
-      </div>
+      </Card>
 
       {/* New Purchase Modal */}
       <NewPurchaseModal

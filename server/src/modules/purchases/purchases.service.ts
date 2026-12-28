@@ -1,5 +1,22 @@
-import { Prisma, PaymentMethod, Unit, StockMovementType, SupplierLedgerType } from '@prisma/client';
-import { prisma } from '../../config/prisma.js';
+import { withTransaction, uuidv4, toNumber, toDecimal128 } from '../../config/database.js';
+import {
+  PurchaseModel,
+  PurchaseReceiptModel,
+  PurchaseReturnModel,
+  ProductModel,
+  SupplierModel,
+  SupplierPaymentModel,
+  SupplierLedgerEntryModel,
+  StockMovementModel,
+  AuditLogModel,
+  IdempotencyKeyModel,
+  UserModel,
+  PaymentMethod,
+  PurchaseStatus,
+  Unit,
+  StockMovementType,
+  SupplierLedgerType,
+} from '../../models/index.js';
 
 const roundPaise = (num: number) => Math.round((num + Number.EPSILON) * 100) / 100;
 
@@ -20,90 +37,110 @@ export async function listPurchases(
   const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 100);
   const skip = (page - 1) * limit;
 
-  const where: Prisma.PurchaseWhereInput = {
-    shopId,
-  };
+  const filter: any = { shopId };
 
   if (query.supplierId) {
-    where.supplierId = query.supplierId;
+    filter.supplierId = query.supplierId;
   }
 
   if (query.paymentStatus) {
-    where.paymentStatus = query.paymentStatus;
+    filter.paymentStatus = query.paymentStatus;
   }
 
   if (query.status) {
-    where.status = query.status;
+    filter.status = query.status;
   }
 
   if (query.startDate || query.endDate) {
-    where.purchaseDate = {};
+    filter.purchaseDate = {};
     if (query.startDate) {
-      where.purchaseDate.gte = new Date(query.startDate);
+      filter.purchaseDate.$gte = new Date(query.startDate);
     }
     if (query.endDate) {
       const end = new Date(query.endDate);
       end.setHours(23, 59, 59, 999);
-      where.purchaseDate.lte = end;
+      filter.purchaseDate.$lte = end;
     }
   }
 
   if (query.search && query.search.trim()) {
     const s = query.search.trim();
-    where.OR = [
-      { invoiceNumber: { contains: s, mode: 'insensitive' } },
-      { supplierInvoiceNumber: { contains: s, mode: 'insensitive' } },
-      { supplier: { name: { contains: s, mode: 'insensitive' } } },
+    const regex = new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+
+    const matchingSuppliers = await SupplierModel.find({
+      shopId,
+      name: { $regex: regex },
+    })
+      .select('_id')
+      .lean();
+
+    const supplierIds = matchingSuppliers.map((sup) => sup._id);
+
+    filter.$or = [
+      { invoiceNumber: { $regex: regex } },
+      { supplierInvoiceNumber: { $regex: regex } },
+      ...(supplierIds.length > 0 ? [{ supplierId: { $in: supplierIds } }] : []),
     ];
   }
 
-  const [purchases, total] = await Promise.all([
-    prisma.purchase.findMany({
-      where,
-      orderBy: { purchaseDate: 'desc' },
-      skip,
-      take: limit,
-      include: {
-        supplier: {
-          select: { id: true, name: true, phone: true },
-        },
-        items: true,
-        createdByUser: {
-          select: { id: true, name: true },
+  const [purchases, total, aggregates] = await Promise.all([
+    PurchaseModel.find(filter)
+      .sort({ purchaseDate: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    PurchaseModel.countDocuments(filter),
+    PurchaseModel.aggregate([
+      { $match: { shopId, status: 'COMPLETED' } },
+      {
+        $group: {
+          _id: null,
+          totalAmount: { $sum: '$totalAmount' },
+          paidAmount: { $sum: '$paidAmount' },
+          dueAmount: { $sum: '$dueAmount' },
+          count: { $sum: 1 },
         },
       },
-    }),
-    prisma.purchase.count({ where }),
+    ]),
   ]);
 
-  // Aggregate shop purchase totals
-  const aggregates = await prisma.purchase.aggregate({
-    where: { shopId, status: 'COMPLETED' },
-    _sum: {
-      totalAmount: true,
-      paidAmount: true,
-      dueAmount: true,
-    },
-    _count: { id: true },
-  });
+  const supplierIds = purchases.map((p) => p.supplierId).filter((id): id is string => Boolean(id));
+  const userIds = purchases.map((p) => p.createdByUserId).filter((id): id is string => Boolean(id));
+
+  const [suppliers, users] = await Promise.all([
+    SupplierModel.find({ _id: { $in: supplierIds } })
+      .select('_id name phone')
+      .lean(),
+    UserModel.find({ _id: { $in: userIds } })
+      .select('_id name')
+      .lean(),
+  ]);
+
+  const supplierMap = new Map((suppliers as any[]).map((s) => [s._id, { id: s._id, name: s.name, phone: s.phone }]));
+  const userMap = new Map((users as any[]).map((u) => [u._id, { id: u._id, name: u.name }]));
+
+  const agg = aggregates[0] || { count: 0, totalAmount: 0, paidAmount: 0, dueAmount: 0 };
 
   return {
     purchases: purchases.map((p) => ({
       ...p,
-      subtotal: Number(p.subtotal),
-      discountAmount: Number(p.discountAmount),
-      taxAmount: Number(p.taxAmount),
-      totalAmount: Number(p.totalAmount),
-      paidAmount: Number(p.paidAmount),
-      dueAmount: Number(p.dueAmount),
-      items: p.items.map((it) => ({
+      id: p._id,
+      subtotal: toNumber(p.subtotal),
+      discountAmount: toNumber(p.discountAmount),
+      taxAmount: toNumber(p.taxAmount),
+      totalAmount: toNumber(p.totalAmount),
+      paidAmount: toNumber(p.paidAmount),
+      dueAmount: toNumber(p.dueAmount),
+      supplier: p.supplierId ? supplierMap.get(p.supplierId) || null : null,
+      createdByUser: p.createdByUserId ? userMap.get(p.createdByUserId) || null : null,
+      items: (p.items || []).map((it) => ({
         ...it,
-        quantity: Number(it.quantity),
-        unitCost: Number(it.unitCost),
-        discount: Number(it.discount),
-        taxRate: Number(it.taxRate),
-        taxAmount: Number(it.taxAmount),
-        totalCost: Number(it.totalCost),
+        quantity: toNumber(it.quantity),
+        unitCost: toNumber(it.unitCost),
+        discount: toNumber(it.discount),
+        taxRate: toNumber(it.taxRate),
+        taxAmount: toNumber(it.taxAmount),
+        totalCost: toNumber(it.totalCost),
       })),
     })),
     pagination: {
@@ -113,86 +150,102 @@ export async function listPurchases(
       totalPages: Math.ceil(total / limit),
     },
     summary: {
-      totalCompletedPurchases: aggregates._count.id || 0,
-      totalPurchasedAmount: roundPaise(Number(aggregates._sum.totalAmount || 0)),
-      totalPaidAmount: roundPaise(Number(aggregates._sum.paidAmount || 0)),
-      totalDueAmount: roundPaise(Number(aggregates._sum.dueAmount || 0)),
+      totalCompletedPurchases: agg.count || 0,
+      totalPurchasedAmount: roundPaise(toNumber(agg.totalAmount)),
+      totalPaidAmount: roundPaise(toNumber(agg.paidAmount)),
+      totalDueAmount: roundPaise(toNumber(agg.dueAmount)),
     },
   };
 }
 
 export async function getPurchaseById(shopId: string, purchaseId: string) {
-  const purchase = await prisma.purchase.findFirst({
-    where: { id: purchaseId, shopId },
-    include: {
-      supplier: {
-        select: {
-          id: true,
-          name: true,
-          contactPerson: true,
-          phone: true,
-          email: true,
-          gstNumber: true,
-          currentBalance: true,
-        },
-      },
-      items: {
-        include: {
-          product: {
-            select: { id: true, name: true, sku: true, barcode: true, currentStock: true },
-          },
-        },
-      },
-      payments: {
-        orderBy: { createdAt: 'desc' },
-        include: {
-          recordedByUser: {
-            select: { id: true, name: true },
-          },
-        },
-      },
-      stockMovements: {
-        orderBy: { createdAt: 'desc' },
-      },
-      createdByUser: {
-        select: { id: true, name: true },
-      },
-    },
-  });
+  const purchase = await PurchaseModel.findOne({ _id: purchaseId, shopId }).lean();
 
   if (!purchase) {
     return null;
   }
 
+  const [supplier, payments, stockMovements, receipts, returns, user] = await Promise.all([
+    purchase.supplierId
+      ? SupplierModel.findById(purchase.supplierId)
+        .select('_id name contactPerson phone email gstNumber currentBalance')
+        .lean()
+      : null,
+    SupplierPaymentModel.find({ purchaseId, shopId }).sort({ createdAt: -1 }).lean(),
+    StockMovementModel.find({ purchaseId, shopId }).sort({ createdAt: -1 }).lean(),
+    PurchaseReceiptModel.find({ purchaseId, shopId }).sort({ createdAt: -1 }).lean(),
+    PurchaseReturnModel.find({ purchaseId, shopId }).sort({ createdAt: -1 }).lean(),
+    purchase.createdByUserId ? UserModel.findById(purchase.createdByUserId).select('_id name').lean() : null,
+  ]);
+
+  const paymentUserIds = payments.map((p) => p.recordedByUserId).filter((id): id is string => Boolean(id));
+  const paymentUsers = await UserModel.find({ _id: { $in: paymentUserIds } })
+    .select('_id name')
+    .lean();
+  const paymentUserMap = new Map((paymentUsers as any[]).map((u) => [u._id, { id: u._id, name: u.name }]));
+
+  const productIds = (purchase.items || []).map((i) => i.productId).filter((id): id is string => Boolean(id));
+  const products = await ProductModel.find({ _id: { $in: productIds } })
+    .select('_id name sku barcode currentStock')
+    .lean();
+  const productMap = new Map((products as any[]).map((p) => [p._id, { ...p, id: p._id, currentStock: toNumber(p.currentStock) }]));
+
   return {
     ...purchase,
-    subtotal: Number(purchase.subtotal),
-    discountAmount: Number(purchase.discountAmount),
-    taxAmount: Number(purchase.taxAmount),
-    totalAmount: Number(purchase.totalAmount),
-    paidAmount: Number(purchase.paidAmount),
-    dueAmount: Number(purchase.dueAmount),
-    items: purchase.items.map((it) => ({
+    id: purchase._id,
+    subtotal: toNumber(purchase.subtotal),
+    discountAmount: toNumber(purchase.discountAmount),
+    taxAmount: toNumber(purchase.taxAmount),
+    totalAmount: toNumber(purchase.totalAmount),
+    paidAmount: toNumber(purchase.paidAmount),
+    dueAmount: toNumber(purchase.dueAmount),
+    items: (purchase.items || []).map((it) => ({
       ...it,
-      quantity: Number(it.quantity),
-      unitCost: Number(it.unitCost),
-      discount: Number(it.discount),
-      taxRate: Number(it.taxRate),
-      taxAmount: Number(it.taxAmount),
-      totalCost: Number(it.totalCost),
-      product: it.product ? {
-        ...it.product,
-        currentStock: Number(it.product.currentStock),
-      } : null,
+      quantity: toNumber(it.quantity),
+      receivedQuantity: toNumber(it.receivedQuantity ?? it.quantity),
+      unitCost: toNumber(it.unitCost),
+      discount: toNumber(it.discount),
+      taxRate: toNumber(it.taxRate),
+      taxAmount: toNumber(it.taxAmount),
+      totalCost: toNumber(it.totalCost),
+      product: it.productId ? productMap.get(it.productId) || null : null,
     })),
-    payments: purchase.payments.map((pm) => ({
+    payments: payments.map((pm) => ({
       ...pm,
-      amount: Number(pm.amount),
+      id: pm._id,
+      amount: toNumber(pm.amount),
+      recordedByUser: pm.recordedByUserId ? paymentUserMap.get(pm.recordedByUserId) || null : null,
     })),
-    supplier: purchase.supplier ? {
-      ...purchase.supplier,
-      currentBalance: Number(purchase.supplier.currentBalance),
-    } : null,
+    stockMovements: stockMovements.map((sm) => ({
+      ...sm,
+      id: sm._id,
+      quantity: toNumber(sm.quantity),
+      previousStock: toNumber(sm.previousStock),
+      newStock: toNumber(sm.newStock),
+    })),
+    receipts: receipts.map((r) => ({
+      ...r,
+      id: r._id,
+      items: (r.items || []).map((it) => ({
+        ...it,
+        quantityReceived: toNumber(it.quantityReceived),
+        quantityRejected: toNumber(it.quantityRejected),
+        unitCost: toNumber(it.unitCost),
+      })),
+    })),
+    returns: returns.map((rt) => ({
+      ...rt,
+      id: rt._id,
+      totalAmount: toNumber(rt.totalAmount),
+      items: (rt.items || []).map((it) => ({
+        ...it,
+        quantity: toNumber(it.quantity),
+        unitCost: toNumber(it.unitCost),
+        totalAmount: toNumber(it.totalAmount),
+      })),
+    })),
+    supplier: supplier ? { ...supplier, id: supplier._id, currentBalance: toNumber(supplier.currentBalance) } : null,
+    createdByUser: user ? { id: user._id, name: user.name } : null,
   };
 }
 
@@ -219,19 +272,16 @@ export async function createPurchase(
     taxAmount?: number;
     paymentMethod: PaymentMethod;
     paidAmount?: number;
+    status?: PurchaseStatus;
     notes?: string | null;
     idempotencyKey?: string | null;
   }
 ) {
   // 1. Idempotency Check
   if (input.idempotencyKey) {
-    const existing = await prisma.idempotencyKey.findUnique({
-      where: {
-        shopId_key: {
-          shopId,
-          key: input.idempotencyKey,
-        },
-      },
+    const existing = await IdempotencyKeyModel.findOne({
+      shopId,
+      key: input.idempotencyKey,
     });
     if (existing) {
       return existing.responseBody as any;
@@ -241,13 +291,14 @@ export async function createPurchase(
   // 2. Validate supplier if provided
   let supplier: any = null;
   if (input.supplierId) {
-    supplier = await prisma.supplier.findFirst({
-      where: { id: input.supplierId, shopId },
-    });
+    supplier = await SupplierModel.findOne({ _id: input.supplierId, shopId });
     if (!supplier) {
       throw new Error('Supplier not found in this shop.');
     }
   }
+
+  const initialStatus: PurchaseStatus = input.status || 'COMPLETED';
+  const isOrderOrDraft = initialStatus === 'DRAFT' || initialStatus === 'ORDERED';
 
   // 3. Authoritative Backend Decimal-Safe Calculations
   let subtotal = 0;
@@ -274,14 +325,16 @@ export async function createPurchase(
       productName: item.productName.trim(),
       sku: item.sku?.trim() || null,
       barcode: item.barcode?.trim() || null,
-      unit: item.unit || Unit.PCS,
+      unit: (item.unit || 'PCS') as Unit,
       quantity: qty,
-      unitCost,
-      sellingPrice: item.sellingPrice ? roundPaise(Number(item.sellingPrice)) : null,
-      discount,
+      receivedQuantity: isOrderOrDraft ? 0 : qty,
+      unitCost: toDecimal128(unitCost),
+      discount: toDecimal128(discount),
       taxRate,
-      taxAmount: lineTax,
-      totalCost: lineTotal,
+      taxAmount: toDecimal128(lineTax),
+      totalCost: toDecimal128(lineTotal),
+      sellingPrice: item.sellingPrice ? roundPaise(Number(item.sellingPrice)) : null,
+      rawUnitCost: unitCost,
     };
   });
 
@@ -292,7 +345,7 @@ export async function createPurchase(
   const totalTax = roundPaise(itemsTax + additionalTax);
   const finalPurchaseTotal = roundPaise(Math.max(0, subtotal - totalDiscount + totalTax));
 
-  let paidAmount = roundPaise(Number(input.paidAmount || 0));
+  let paidAmount = isOrderOrDraft ? 0 : roundPaise(Number(input.paidAmount || 0));
   if (paidAmount > finalPurchaseTotal) {
     throw new Error(
       `Paid amount (₹${paidAmount}) cannot exceed purchase total (₹${finalPurchaseTotal}).`
@@ -300,7 +353,7 @@ export async function createPurchase(
   }
 
   // If cash purchase without supplier, must be fully paid
-  if (!input.supplierId && paidAmount < finalPurchaseTotal) {
+  if (!isOrderOrDraft && !input.supplierId && paidAmount < finalPurchaseTotal) {
     throw new Error(
       `Direct cash purchase without a registered supplier cannot have an unpaid credit balance of ₹${roundPaise(
         finalPurchaseTotal - paidAmount
@@ -308,7 +361,7 @@ export async function createPurchase(
     );
   }
 
-  const dueAmount = roundPaise(finalPurchaseTotal - paidAmount);
+  const dueAmount = isOrderOrDraft ? finalPurchaseTotal : roundPaise(finalPurchaseTotal - paidAmount);
   let paymentStatus: 'PAID' | 'PARTIAL' | 'UNPAID' = 'PAID';
   if (dueAmount > 0) {
     paymentStatus = paidAmount > 0 ? 'PARTIAL' : 'UNPAID';
@@ -316,203 +369,255 @@ export async function createPurchase(
 
   const purchaseDate = input.purchaseDate ? new Date(input.purchaseDate) : new Date();
 
-  // 4. Single Atomic Database Transaction
-  const result = await prisma.$transaction(async (tx) => {
+  // 4. Atomic Multi-Document Transaction
+  const result = await withTransaction(async (session) => {
     // Generate sequential purchase invoice number PO-00001
-    const purchaseCount = await tx.purchase.count({ where: { shopId } });
+    const purchaseCount = await PurchaseModel.countDocuments({ shopId });
     const invoiceNumber = `PO-${String(purchaseCount + 1).padStart(5, '0')}`;
 
-    // Create the Purchase header
-    const purchase = await tx.purchase.create({
-      data: {
-        shopId,
-        invoiceNumber,
-        supplierInvoiceNumber: input.supplierInvoiceNumber?.trim() || null,
-        supplierId: input.supplierId || null,
-        subtotal,
-        discountAmount: totalDiscount,
-        taxAmount: totalTax,
-        totalAmount: finalPurchaseTotal,
-        paidAmount,
-        dueAmount,
-        paymentStatus,
-        paymentMethod: input.paymentMethod,
-        status: 'COMPLETED',
-        purchaseDate,
-        notes: input.notes?.trim() || null,
-        createdByUserId: userId,
-      },
-    });
+    const purchaseId = uuidv4();
 
-    const createdItems = [];
-    const stockMovements = [];
-
-    // Process line items & update inventory atomically
+    // Ensure products exist or create catalog items if needed
+    const finalizedItems = [];
     for (const item of processedItems) {
       let productId = item.productId;
 
       if (!productId) {
-        // Create new product on the fly if needed
-        const newProd = await tx.product.create({
-          data: {
-            shopId,
-            name: item.productName,
-            sku: item.sku,
-            barcode: item.barcode,
-            unit: item.unit,
-            purchaseCost: item.unitCost,
-            sellingPrice: item.sellingPrice || roundPaise(item.unitCost * 1.2),
-            currentStock: 0,
-            isActive: true,
-          },
-        });
+        const newProdId = uuidv4();
+        const [newProd] = await ProductModel.create(
+          [
+            {
+              _id: newProdId,
+              shopId,
+              name: item.productName,
+              sku: item.sku,
+              barcode: item.barcode,
+              unit: item.unit,
+              purchaseCost: item.unitCost,
+              sellingPrice: toDecimal128(item.sellingPrice || roundPaise(item.rawUnitCost * 1.2)),
+              currentStock: 0,
+              isActive: true,
+            },
+          ],
+          session ? { session } : {}
+        );
         productId = newProd.id;
       } else {
-        // Verify product belongs to shop
-        const existingProd = await tx.product.findFirst({
-          where: { id: productId, shopId },
-        });
+        const existingProd = await ProductModel.findOne(
+          { _id: productId, shopId },
+          null,
+          session ? { session } : {}
+        );
         if (!existingProd) {
           throw new Error(`Product ${item.productName} (${productId}) does not belong to this shop.`);
         }
       }
 
-      // 4a. Create purchase item snapshot
-      const purchaseItem = await tx.purchaseItem.create({
-        data: {
-          purchaseId: purchase.id,
-          productId,
-          productName: item.productName,
-          sku: item.sku,
-          unit: item.unit,
-          quantity: item.quantity,
-          unitCost: item.unitCost,
-          discount: item.discount,
-          taxRate: item.taxRate,
-          taxAmount: item.taxAmount,
-          totalCost: item.totalCost,
-        },
+      finalizedItems.push({
+        productId,
+        productName: item.productName,
+        sku: item.sku,
+        unit: item.unit,
+        quantity: item.quantity,
+        receivedQuantity: item.receivedQuantity,
+        unitCost: item.unitCost,
+        discount: item.discount,
+        taxRate: item.taxRate,
+        taxAmount: item.taxAmount,
+        totalCost: item.totalCost,
       });
-      createdItems.push(purchaseItem);
-
-      // 4b. Inventory Integration:
-      // Product Stock Policy: Increase stock by received quantity and update latest purchaseCost
-      const currentProd = await tx.product.findUniqueOrThrow({ where: { id: productId } });
-      const previousStock = Number(currentProd.currentStock);
-      const newStock = previousStock + item.quantity;
-
-      await tx.product.update({
-        where: { id: productId },
-        data: {
-          currentStock: newStock,
-          purchaseCost: item.unitCost, // Explicit policy: Latest purchase replacement cost
-        },
-      });
-
-      // 4c. Create StockMovement record linked to purchase
-      const movement = await tx.stockMovement.create({
-        data: {
-          shopId,
-          productId,
-          type: StockMovementType.PURCHASE_IN,
-          quantity: item.quantity,
-          previousStock,
-          newStock,
-          reason: `Goods received from purchase bill #${invoiceNumber}`,
-          referenceType: 'PURCHASE',
-          referenceId: purchase.id,
-          purchaseId: purchase.id,
-          createdByUserId: userId,
-        },
-      });
-      stockMovements.push(movement);
     }
 
-    // 5. Supplier Financial Ledger & Disbursements Integration
-    if (input.supplierId && supplier) {
-      const balanceBefore = Number(supplier.currentBalance);
-      let runningBalance = balanceBefore;
-
-      // 5a. Append PURCHASE_BILL entry for total invoice amount
-      runningBalance = roundPaise(runningBalance + finalPurchaseTotal);
-      await tx.supplierLedgerEntry.create({
-        data: {
+    const [purchase] = await PurchaseModel.create(
+      [
+        {
+          _id: purchaseId,
           shopId,
-          supplierId: supplier.id,
-          type: SupplierLedgerType.PURCHASE_BILL,
-          amount: finalPurchaseTotal,
-          balanceBefore,
-          balanceAfter: runningBalance,
-          referenceType: 'PURCHASE',
-          referenceId: purchase.id,
-          notes: `Purchase Bill #${invoiceNumber}${input.supplierInvoiceNumber ? ` (Ref: ${input.supplierInvoiceNumber})` : ''}`,
+          invoiceNumber,
+          supplierInvoiceNumber: input.supplierInvoiceNumber?.trim() || null,
+          supplierId: input.supplierId || null,
+          subtotal: toDecimal128(subtotal),
+          discountAmount: toDecimal128(totalDiscount),
+          taxAmount: toDecimal128(totalTax),
+          totalAmount: toDecimal128(finalPurchaseTotal),
+          paidAmount: toDecimal128(paidAmount),
+          dueAmount: toDecimal128(dueAmount),
+          paymentStatus,
+          paymentMethod: input.paymentMethod,
+          status: initialStatus,
+          purchaseDate,
+          notes: input.notes?.trim() || null,
           createdByUserId: userId,
+          items: finalizedItems,
         },
-      });
+      ],
+      session ? { session } : {}
+    );
 
-      // 5b. If paid amount > 0, record SupplierPayment and PAYMENT_MADE entry
-      if (paidAmount > 0) {
-        const payment = await tx.supplierPayment.create({
-          data: {
-            shopId,
-            supplierId: supplier.id,
-            purchaseId: purchase.id,
-            amount: paidAmount,
-            method: input.paymentMethod,
-            referenceNumber: input.supplierInvoiceNumber || null,
-            notes: `Payment made on purchase bill #${invoiceNumber}`,
-            recordedByUserId: userId,
-          },
-        });
+    const stockMovements = [];
 
-        const balanceBeforePayment = runningBalance;
-        runningBalance = roundPaise(runningBalance - paidAmount);
+    // Only update inventory & ledger if COMPLETED immediately
+    if (!isOrderOrDraft) {
+      for (const item of finalizedItems) {
+        const currentProd = await ProductModel.findById(item.productId, null, session ? { session } : {});
+        if (!currentProd) throw new Error(`Product ${item.productId} not found.`);
 
-        await tx.supplierLedgerEntry.create({
-          data: {
-            shopId,
-            supplierId: supplier.id,
-            type: SupplierLedgerType.PAYMENT_MADE,
-            amount: paidAmount,
-            balanceBefore: balanceBeforePayment,
-            balanceAfter: runningBalance,
-            referenceType: 'PAYMENT',
-            referenceId: payment.id,
-            notes: `Payment against Bill #${invoiceNumber}`,
-            createdByUserId: userId,
-          },
-        });
+        const previousStock = toNumber(currentProd.currentStock);
+        const newStock = previousStock + item.quantity;
+
+        currentProd.currentStock = newStock;
+        currentProd.purchaseCost = item.unitCost;
+        await currentProd.save(session ? { session } : {});
+
+        const movementId = uuidv4();
+        const [movement] = await StockMovementModel.create(
+          [
+            {
+              _id: movementId,
+              shopId,
+              productId: item.productId,
+              type: 'PURCHASE_IN' as StockMovementType,
+              quantity: item.quantity,
+              previousStock,
+              newStock,
+              reason: `Goods received from purchase bill #${invoiceNumber}`,
+              referenceType: 'PURCHASE',
+              referenceId: purchase.id,
+              purchaseId: purchase.id,
+              createdByUserId: userId,
+            },
+          ],
+          session ? { session } : {}
+        );
+        stockMovements.push(movement);
       }
 
-      // Update supplier's currentBalance
-      await tx.supplier.update({
-        where: { id: supplier.id },
-        data: { currentBalance: runningBalance },
-      });
+      // Generate GRN receipt for full receipt
+      const receiptCount = await PurchaseReceiptModel.countDocuments({ shopId });
+      const receiptNumber = `GRN-${String(receiptCount + 1).padStart(5, '0')}`;
+      await PurchaseReceiptModel.create(
+        [
+          {
+            _id: uuidv4(),
+            shopId,
+            purchaseId: purchase.id,
+            supplierId: input.supplierId || null,
+            receiptNumber,
+            receiptDate: purchaseDate,
+            receivedByUserId: userId,
+            notes: 'Goods received upon order placement',
+            items: finalizedItems.map((fi) => ({
+              productId: fi.productId,
+              productName: fi.productName,
+              quantityReceived: fi.quantity,
+              quantityRejected: 0,
+              unitCost: fi.unitCost,
+            })),
+          },
+        ],
+        session ? { session } : {}
+      );
+
+      // Supplier Financial Ledger & Disbursements Integration
+      if (input.supplierId && supplier) {
+        const balanceBefore = toNumber(supplier.currentBalance);
+        let runningBalance = balanceBefore;
+
+        runningBalance = roundPaise(runningBalance + finalPurchaseTotal);
+        await SupplierLedgerEntryModel.create(
+          [
+            {
+              _id: uuidv4(),
+              shopId,
+              supplierId: supplier.id,
+              type: 'PURCHASE_BILL' as SupplierLedgerType,
+              amount: toDecimal128(finalPurchaseTotal),
+              balanceBefore: toDecimal128(balanceBefore),
+              balanceAfter: toDecimal128(runningBalance),
+              referenceType: 'PURCHASE',
+              referenceId: purchase.id,
+              notes: `Purchase Bill #${invoiceNumber}${input.supplierInvoiceNumber ? ` (Ref: ${input.supplierInvoiceNumber})` : ''
+                }`,
+              createdByUserId: userId,
+            },
+          ],
+          session ? { session } : {}
+        );
+
+        if (paidAmount > 0) {
+          const paymentId = uuidv4();
+          const [payment] = await SupplierPaymentModel.create(
+            [
+              {
+                _id: paymentId,
+                shopId,
+                supplierId: supplier.id,
+                purchaseId: purchase.id,
+                amount: toDecimal128(paidAmount),
+                method: input.paymentMethod,
+                referenceNumber: input.supplierInvoiceNumber || null,
+                notes: `Payment made on purchase bill #${invoiceNumber}`,
+                recordedByUserId: userId,
+              },
+            ],
+            session ? { session } : {}
+          );
+
+          const balanceBeforePayment = runningBalance;
+          runningBalance = roundPaise(runningBalance - paidAmount);
+
+          await SupplierLedgerEntryModel.create(
+            [
+              {
+                _id: uuidv4(),
+                shopId,
+                supplierId: supplier.id,
+                type: 'PAYMENT_MADE' as SupplierLedgerType,
+                amount: toDecimal128(paidAmount),
+                balanceBefore: toDecimal128(balanceBeforePayment),
+                balanceAfter: toDecimal128(runningBalance),
+                referenceType: 'PAYMENT',
+                referenceId: payment.id,
+                notes: `Payment against Bill #${invoiceNumber}`,
+                createdByUserId: userId,
+              },
+            ],
+            session ? { session } : {}
+          );
+        }
+
+        supplier.currentBalance = toDecimal128(runningBalance);
+        await supplier.save(session ? { session } : {});
+      }
     }
 
     // 6. Audit Trail
-    await tx.auditLog.create({
-      data: {
-        shopId,
-        userId,
-        action: 'PURCHASE_COMPLETED',
-        entity: 'Purchase',
-        entityId: purchase.id,
-        details: {
-          invoiceNumber,
-          totalAmount: finalPurchaseTotal,
-          paidAmount,
-          dueAmount,
-          itemsCount: processedItems.length,
-          supplierId: input.supplierId,
+    await AuditLogModel.create(
+      [
+        {
+          _id: uuidv4(),
+          shopId,
+          userId,
+          action: isOrderOrDraft ? 'PURCHASE_ORDER_CREATED' : 'PURCHASE_COMPLETED',
+          entity: 'Purchase',
+          entityId: purchase.id,
+          details: {
+            invoiceNumber,
+            totalAmount: finalPurchaseTotal,
+            paidAmount,
+            dueAmount,
+            status: initialStatus,
+            itemsCount: finalizedItems.length,
+            supplierId: input.supplierId,
+          },
         },
-      },
-    });
+      ],
+      session ? { session } : {}
+    );
 
     const responseData = {
       purchase: {
-        ...purchase,
+        ...purchase.toJSON(),
         subtotal,
         discountAmount: totalDiscount,
         taxAmount: totalTax,
@@ -520,22 +625,21 @@ export async function createPurchase(
         paidAmount,
         dueAmount,
       },
-      items: createdItems,
+      items: purchase.items,
       stockMovementsCount: stockMovements.length,
     };
 
     if (input.idempotencyKey) {
-      await tx.idempotencyKey.create({
-        data: {
-          key: input.idempotencyKey,
-          shopId,
-          endpoint: '/api/v1/purchases',
-          requestPayloadHash: JSON.stringify(input),
-          responseStatusCode: 201,
-          responseBody: responseData,
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-        },
-      });
+      await IdempotencyKeyModel.create({
+        _id: uuidv4(),
+        key: input.idempotencyKey,
+        shopId,
+        endpoint: '/api/v1/purchases',
+        requestPayloadHash: JSON.stringify(input),
+        responseStatusCode: 201,
+        responseBody: responseData,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      }).catch(() => { });
     }
 
     return responseData;
@@ -544,19 +648,414 @@ export async function createPurchase(
   return result;
 }
 
+export async function receivePurchaseOrder(
+  shopId: string,
+  userId: string,
+  purchaseId: string,
+  input: {
+    items: Array<{
+      productId: string;
+      quantityReceived: number;
+      quantityRejected?: number;
+    }>;
+    receiptNumber?: string | null;
+    receiptDate?: string | null;
+    notes?: string | null;
+  }
+) {
+  const purchase = await PurchaseModel.findOne({ _id: purchaseId, shopId });
+  if (!purchase) {
+    throw new Error('Purchase order not found.');
+  }
+
+  if (purchase.status === 'CANCELLED') {
+    throw new Error('Cannot receive items for a cancelled purchase order.');
+  }
+
+  if (purchase.status === 'COMPLETED' || purchase.status === 'RECEIVED') {
+    // Check if there are outstanding items
+    const hasRemaining = (purchase.items || []).some(
+      (it) => toNumber(it.quantity) > toNumber(it.receivedQuantity ?? 0)
+    );
+    if (!hasRemaining) {
+      throw new Error('This purchase order has already been fully received.');
+    }
+  }
+
+  return await withTransaction(async (session) => {
+    const receiptCount = await PurchaseReceiptModel.countDocuments({ shopId });
+    const receiptNumber = input.receiptNumber?.trim() || `GRN-${String(receiptCount + 1).padStart(5, '0')}`;
+    const receiptDate = input.receiptDate ? new Date(input.receiptDate) : new Date();
+
+    const receivedItemsData = [];
+    let incrementalValue = 0;
+
+    for (const recItem of input.items) {
+      const lineItem = (purchase.items || []).find((it) => it.productId === recItem.productId);
+      if (!lineItem) {
+        throw new Error(`Product ${recItem.productId} was not found in this purchase order.`);
+      }
+
+      const orderedQty = toNumber(lineItem.quantity);
+      const prevReceived = toNumber(lineItem.receivedQuantity ?? 0);
+      const remainingQty = orderedQty - prevReceived;
+      const receivingQty = Number(recItem.quantityReceived);
+
+      if (receivingQty <= 0) {
+        continue;
+      }
+
+      if (receivingQty > remainingQty) {
+        throw new Error(
+          `Received quantity (${receivingQty}) exceeds remaining ordered quantity (${remainingQty}) for ${lineItem.productName}.`
+        );
+      }
+
+      const unitCost = toNumber(lineItem.unitCost);
+      const lineCost = roundPaise(receivingQty * unitCost);
+      incrementalValue = roundPaise(incrementalValue + lineCost);
+
+      lineItem.receivedQuantity = toDecimal128(prevReceived + receivingQty);
+
+      // Inventory increment
+      const prod = await ProductModel.findById(recItem.productId, null, session ? { session } : {});
+      if (!prod) {
+        throw new Error(`Product ${recItem.productId} not found.`);
+      }
+
+      const prevStock = toNumber(prod.currentStock);
+      const newStock = prevStock + receivingQty;
+      prod.currentStock = newStock;
+      prod.purchaseCost = toDecimal128(unitCost);
+      await prod.save(session ? { session } : {});
+
+      // Stock Movement
+      await StockMovementModel.create(
+        [
+          {
+            _id: uuidv4(),
+            shopId,
+            productId: prod.id,
+            type: 'PURCHASE_IN' as StockMovementType,
+            quantity: receivingQty,
+            previousStock: prevStock,
+            newStock,
+            reason: `Goods receipt #${receiptNumber} against PO #${purchase.invoiceNumber}`,
+            referenceType: 'PURCHASE',
+            referenceId: purchase.id,
+            purchaseId: purchase.id,
+            createdByUserId: userId,
+          },
+        ],
+        session ? { session } : {}
+      );
+
+      receivedItemsData.push({
+        productId: prod.id,
+        productName: lineItem.productName,
+        quantityReceived: toDecimal128(receivingQty),
+        quantityRejected: toDecimal128(Number(recItem.quantityRejected || 0)),
+        unitCost: toDecimal128(unitCost),
+      });
+    }
+
+    if (receivedItemsData.length === 0) {
+      throw new Error('No items were received.');
+    }
+
+    // Save Goods Receipt record
+    const [receipt] = await PurchaseReceiptModel.create(
+      [
+        {
+          _id: uuidv4(),
+          shopId,
+          purchaseId: purchase.id,
+          supplierId: purchase.supplierId || null,
+          receiptNumber,
+          receiptDate,
+          receivedByUserId: userId,
+          notes: input.notes?.trim() || null,
+          items: receivedItemsData,
+        },
+      ],
+      session ? { session } : {}
+    );
+
+    // Update PO status
+    const allFullyReceived = (purchase.items || []).every(
+      (it) => toNumber(it.receivedQuantity ?? 0) >= toNumber(it.quantity)
+    );
+    purchase.status = allFullyReceived ? 'COMPLETED' : 'PARTIALLY_RECEIVED';
+    await purchase.save(session ? { session } : {});
+
+    // If purchase was draft/ordered and has supplier, book incremental goods to ledger
+    if (purchase.supplierId && incrementalValue > 0) {
+      const supplier = await SupplierModel.findById(purchase.supplierId, null, session ? { session } : {});
+      if (supplier) {
+        const balanceBefore = toNumber(supplier.currentBalance);
+        const balanceAfter = roundPaise(balanceBefore + incrementalValue);
+        supplier.currentBalance = toDecimal128(balanceAfter);
+        await supplier.save(session ? { session } : {});
+
+        await SupplierLedgerEntryModel.create(
+          [
+            {
+              _id: uuidv4(),
+              shopId,
+              supplierId: supplier.id,
+              type: 'PURCHASE_BILL' as SupplierLedgerType,
+              amount: toDecimal128(incrementalValue),
+              balanceBefore: toDecimal128(balanceBefore),
+              balanceAfter: toDecimal128(balanceAfter),
+              referenceType: 'PURCHASE',
+              referenceId: purchase.id,
+              notes: `Goods Received #${receiptNumber} against PO #${purchase.invoiceNumber}`,
+              createdByUserId: userId,
+            },
+          ],
+          session ? { session } : {}
+        );
+      }
+    }
+
+    // Audit Log
+    await AuditLogModel.create(
+      [
+        {
+          _id: uuidv4(),
+          shopId,
+          userId,
+          action: 'PURCHASE_GOODS_RECEIVED',
+          entity: 'PurchaseReceipt',
+          entityId: receipt.id,
+          details: {
+            receiptNumber,
+            purchaseInvoiceNumber: purchase.invoiceNumber,
+            itemsCount: receivedItemsData.length,
+            incrementalValue,
+            newStatus: purchase.status,
+          },
+        },
+      ],
+      session ? { session } : {}
+    );
+
+    return {
+      receipt: {
+        ...receipt.toJSON(),
+        items: receivedItemsData.map((it) => ({
+          ...it,
+          quantityReceived: toNumber(it.quantityReceived),
+          quantityRejected: toNumber(it.quantityRejected),
+          unitCost: toNumber(it.unitCost),
+        })),
+      },
+      purchaseStatus: purchase.status,
+      purchaseId: purchase.id,
+    };
+  });
+}
+
+export async function returnPurchaseItems(
+  shopId: string,
+  userId: string,
+  purchaseId: string,
+  input: {
+    items: Array<{
+      productId: string;
+      quantity: number;
+      reason?: string | null;
+    }>;
+    reason: string;
+    returnNumber?: string | null;
+    returnDate?: string | null;
+  }
+) {
+  const purchase = await PurchaseModel.findOne({ _id: purchaseId, shopId });
+  if (!purchase) {
+    throw new Error('Purchase order not found.');
+  }
+
+  if (purchase.status === 'CANCELLED') {
+    throw new Error('Cannot process returns against a cancelled purchase.');
+  }
+
+  return await withTransaction(async (session) => {
+    const returnCount = await PurchaseReturnModel.countDocuments({ shopId });
+    const returnNumber = input.returnNumber?.trim() || `PR-${String(returnCount + 1).padStart(5, '0')}`;
+    const returnDate = input.returnDate ? new Date(input.returnDate) : new Date();
+
+    let totalReturnAmount = 0;
+    const returnedItemsData = [];
+
+    for (const retItem of input.items) {
+      const lineItem = (purchase.items || []).find((it) => it.productId === retItem.productId);
+      if (!lineItem) {
+        throw new Error(`Product ${retItem.productId} was not found in this purchase order.`);
+      }
+
+      const receivedQty = toNumber(lineItem.receivedQuantity ?? lineItem.quantity);
+      const retQty = Number(retItem.quantity);
+
+      if (retQty <= 0) {
+        continue;
+      }
+
+      if (retQty > receivedQty) {
+        throw new Error(
+          `Return quantity (${retQty}) cannot exceed received quantity (${receivedQty}) for ${lineItem.productName}.`
+        );
+      }
+
+      const unitCost = toNumber(lineItem.unitCost);
+      const lineTotal = roundPaise(retQty * unitCost);
+      totalReturnAmount = roundPaise(totalReturnAmount + lineTotal);
+
+      // Decrement receivedQuantity
+      lineItem.receivedQuantity = toDecimal128(Math.max(0, receivedQty - retQty));
+
+      // Decrement product stock
+      const prod = await ProductModel.findById(retItem.productId, null, session ? { session } : {});
+      if (!prod) {
+        throw new Error(`Product ${retItem.productId} not found.`);
+      }
+
+      const prevStock = toNumber(prod.currentStock);
+      const newStock = prevStock - retQty;
+      prod.currentStock = newStock;
+      await prod.save(session ? { session } : {});
+
+      // Stock Movement: PURCHASE_RETURN_OUT
+      await StockMovementModel.create(
+        [
+          {
+            _id: uuidv4(),
+            shopId,
+            productId: prod.id,
+            type: 'PURCHASE_RETURN_OUT' as StockMovementType,
+            quantity: -retQty,
+            previousStock: prevStock,
+            newStock,
+            reason: `Purchase Return #${returnNumber} against PO #${purchase.invoiceNumber}: ${input.reason.trim()}`,
+            referenceType: 'PURCHASE',
+            referenceId: purchase.id,
+            purchaseId: purchase.id,
+            createdByUserId: userId,
+          },
+        ],
+        session ? { session } : {}
+      );
+
+      returnedItemsData.push({
+        productId: prod.id,
+        productName: lineItem.productName,
+        quantity: toDecimal128(retQty),
+        unitCost: toDecimal128(unitCost),
+        totalAmount: toDecimal128(lineTotal),
+        reason: retItem.reason?.trim() || input.reason.trim(),
+      });
+    }
+
+    if (returnedItemsData.length === 0) {
+      throw new Error('No items were returned.');
+    }
+
+    // Save Return Model
+    const [purchaseReturn] = (await PurchaseReturnModel.create(
+      [
+        {
+          _id: uuidv4(),
+          shopId,
+          purchaseId: purchase.id,
+          supplierId: purchase.supplierId || null,
+          returnNumber,
+          returnDate,
+          totalAmount: toDecimal128(totalReturnAmount),
+          reason: input.reason.trim(),
+          returnedByUserId: userId,
+          items: returnedItemsData,
+        },
+      ],
+      session ? { session } : {}
+    )) as any[];
+
+    // Save purchase updates
+    await purchase.save(session ? { session } : {});
+
+    // Supplier Ledger: RETURN_DEBIT entry & balance adjustment
+    if (purchase.supplierId && totalReturnAmount > 0) {
+      const supplier = await SupplierModel.findById(purchase.supplierId, null, session ? { session } : {});
+      if (supplier) {
+        const balanceBefore = toNumber(supplier.currentBalance);
+        const balanceAfter = roundPaise(balanceBefore - totalReturnAmount);
+        supplier.currentBalance = toDecimal128(balanceAfter);
+        await supplier.save(session ? { session } : {});
+
+        await SupplierLedgerEntryModel.create(
+          [
+            {
+              _id: uuidv4(),
+              shopId,
+              supplierId: supplier.id,
+              type: 'RETURN_DEBIT' as SupplierLedgerType,
+              amount: toDecimal128(totalReturnAmount),
+              balanceBefore: toDecimal128(balanceBefore),
+              balanceAfter: toDecimal128(balanceAfter),
+              referenceType: 'RETURN',
+              referenceId: purchaseReturn.id,
+              notes: `Purchase Return #${returnNumber} for PO #${purchase.invoiceNumber}: ${input.reason.trim()}`,
+              createdByUserId: userId,
+            },
+          ],
+          session ? { session } : {}
+        );
+      }
+    }
+
+    // Audit Log
+    await AuditLogModel.create(
+      [
+        {
+          _id: uuidv4(),
+          shopId,
+          userId,
+          action: 'PURCHASE_RETURN_PROCESSED',
+          entity: 'PurchaseReturn',
+          entityId: purchaseReturn.id,
+          details: {
+            returnNumber,
+            purchaseInvoiceNumber: purchase.invoiceNumber,
+            totalReturnAmount,
+            reason: input.reason,
+          },
+        },
+      ],
+      session ? { session } : {}
+    );
+
+    return {
+      returnRecord: {
+        ...purchaseReturn.toJSON(),
+        totalAmount: totalReturnAmount,
+        items: returnedItemsData.map((it) => ({
+          ...it,
+          quantity: toNumber(it.quantity),
+          unitCost: toNumber(it.unitCost),
+          totalAmount: toNumber(it.totalAmount),
+        })),
+      },
+      purchaseId: purchase.id,
+    };
+  });
+}
+
 export async function cancelPurchase(
   shopId: string,
   userId: string,
   purchaseId: string,
   reason: string
 ) {
-  const purchase = await prisma.purchase.findFirst({
-    where: { id: purchaseId, shopId },
-    include: {
-      items: true,
-      supplier: true,
-    },
-  });
+  const purchase = await PurchaseModel.findOne({ _id: purchaseId, shopId });
 
   if (!purchase) {
     throw new Error('Purchase not found.');
@@ -566,100 +1065,105 @@ export async function cancelPurchase(
     throw new Error('This purchase has already been cancelled.');
   }
 
-  return await prisma.$transaction(async (tx) => {
+  return await withTransaction(async (session) => {
     // 1. Mark Purchase as CANCELLED
-    const updatedPurchase = await tx.purchase.update({
-      where: { id: purchaseId },
-      data: {
-        status: 'CANCELLED',
-        cancelledAt: new Date(),
-        cancellationReason: reason.trim(),
-      },
-    });
+    const prevStatus = purchase.status;
+    purchase.status = 'CANCELLED';
+    purchase.cancelledAt = new Date();
+    purchase.cancellationReason = reason.trim();
+    await purchase.save(session ? { session } : {});
 
-    // 2. Revert inventory stock for each item
-    for (const item of purchase.items) {
+    // 2. Revert inventory stock ONLY for items that were actually received!
+    for (const item of purchase.items || []) {
       if (item.productId) {
-        const prod = await tx.product.findUnique({
-          where: { id: item.productId },
-        });
+        const receivedQty = toNumber(item.receivedQuantity ?? (prevStatus === 'COMPLETED' ? item.quantity : 0));
 
-        if (prod) {
-          const prevStock = Number(prod.currentStock);
-          const newStock = prevStock - Number(item.quantity);
+        if (receivedQty > 0) {
+          const prod = await ProductModel.findById(item.productId, null, session ? { session } : {});
 
-          await tx.product.update({
-            where: { id: prod.id },
-            data: { currentStock: newStock },
-          });
+          if (prod) {
+            const prevStock = toNumber(prod.currentStock);
+            const newStock = prevStock - receivedQty;
 
-          await tx.stockMovement.create({
-            data: {
-              shopId,
-              productId: prod.id,
-              type: StockMovementType.ADJUSTMENT_DOWN,
-              quantity: -Number(item.quantity),
-              previousStock: prevStock,
-              newStock,
-              reason: `Purchase #${purchase.invoiceNumber} cancelled: ${reason.trim()}`,
-              referenceType: 'PURCHASE',
-              referenceId: purchase.id,
-              purchaseId: purchase.id,
-              createdByUserId: userId,
-            },
-          });
+            prod.currentStock = newStock;
+            await prod.save(session ? { session } : {});
+
+            await StockMovementModel.create(
+              [
+                {
+                  _id: uuidv4(),
+                  shopId,
+                  productId: prod.id,
+                  type: 'ADJUSTMENT_DOWN' as StockMovementType,
+                  quantity: -receivedQty,
+                  previousStock: prevStock,
+                  newStock,
+                  reason: `Purchase #${purchase.invoiceNumber} cancelled: ${reason.trim()}`,
+                  referenceType: 'PURCHASE',
+                  referenceId: purchase.id,
+                  purchaseId: purchase.id,
+                  createdByUserId: userId,
+                },
+              ],
+              session ? { session } : {}
+            );
+          }
         }
       }
     }
 
-    // 3. Reconcile Supplier Ledger
-    if (purchase.supplierId && purchase.supplier) {
-      const dueAmount = Number(purchase.dueAmount);
-      const supplier = await tx.supplier.findUniqueOrThrow({
-        where: { id: purchase.supplierId },
-      });
-      const balanceBefore = Number(supplier.currentBalance);
+    // 3. Reconcile Supplier Ledger if debt was booked
+    if (purchase.supplierId && prevStatus !== 'DRAFT' && prevStatus !== 'ORDERED') {
+      const dueAmount = toNumber(purchase.dueAmount);
+      const supplier = await SupplierModel.findById(purchase.supplierId, null, session ? { session } : {});
 
-      if (dueAmount > 0) {
+      if (supplier && dueAmount > 0) {
+        const balanceBefore = toNumber(supplier.currentBalance);
         const balanceAfter = roundPaise(balanceBefore - dueAmount);
 
-        await tx.supplier.update({
-          where: { id: supplier.id },
-          data: { currentBalance: balanceAfter },
-        });
+        supplier.currentBalance = toDecimal128(balanceAfter);
+        await supplier.save(session ? { session } : {});
 
-        await tx.supplierLedgerEntry.create({
-          data: {
-            shopId,
-            supplierId: supplier.id,
-            type: SupplierLedgerType.RETURN_DEBIT,
-            amount: dueAmount,
-            balanceBefore,
-            balanceAfter,
-            referenceType: 'REVERSAL',
-            referenceId: purchase.id,
-            notes: `Purchase #${purchase.invoiceNumber} cancelled: ${reason.trim()}`,
-            createdByUserId: userId,
-          },
-        });
+        await SupplierLedgerEntryModel.create(
+          [
+            {
+              _id: uuidv4(),
+              shopId,
+              supplierId: supplier.id,
+              type: 'RETURN_DEBIT' as SupplierLedgerType,
+              amount: toDecimal128(dueAmount),
+              balanceBefore: toDecimal128(balanceBefore),
+              balanceAfter: toDecimal128(balanceAfter),
+              referenceType: 'REVERSAL',
+              referenceId: purchase.id,
+              notes: `Purchase #${purchase.invoiceNumber} cancelled: ${reason.trim()}`,
+              createdByUserId: userId,
+            },
+          ],
+          session ? { session } : {}
+        );
       }
     }
 
     // 4. Audit Log
-    await tx.auditLog.create({
-      data: {
-        shopId,
-        userId,
-        action: 'PURCHASE_CANCELLED',
-        entity: 'Purchase',
-        entityId: purchase.id,
-        details: {
-          invoiceNumber: purchase.invoiceNumber,
-          reason,
+    await AuditLogModel.create(
+      [
+        {
+          _id: uuidv4(),
+          shopId,
+          userId,
+          action: 'PURCHASE_CANCELLED',
+          entity: 'Purchase',
+          entityId: purchase.id,
+          details: {
+            invoiceNumber: purchase.invoiceNumber,
+            reason,
+          },
         },
-      },
-    });
+      ],
+      session ? { session } : {}
+    );
 
-    return updatedPurchase;
+    return purchase.toJSON();
   });
 }

@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../app.js';
-import { prisma } from '../config/prisma.js';
+import { setupTestDB, teardownTestDB } from './testHelper.js';
+import { ProductModel, StockMovementModel } from '../models/index.js';
 
 describe('Phase 2: DukaanOS Products & Inventory Management Integration Tests', () => {
   let ownerAToken = '';
@@ -14,13 +15,7 @@ describe('Phase 2: DukaanOS Products & Inventory Management Integration Tests', 
   let createdProductId = '';
 
   beforeAll(async () => {
-    // Clean test database tables
-    await prisma.stockMovement.deleteMany();
-    await prisma.product.deleteMany();
-    await prisma.productCategory.deleteMany();
-    await prisma.shopMember.deleteMany();
-    await prisma.shop.deleteMany();
-    await prisma.user.deleteMany();
+    await setupTestDB();
 
     // 1. Register Owner A with Shop A
     const resA = await request(app)
@@ -52,7 +47,7 @@ describe('Phase 2: DukaanOS Products & Inventory Management Integration Tests', 
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    await teardownTestDB();
   });
 
   /* ---------------- CATEGORIES TESTS ---------------- */
@@ -126,12 +121,10 @@ describe('Phase 2: DukaanOS Products & Inventory Management Integration Tests', 
     createdProductId = res.body.data.id;
 
     // Verify StockMovement entry in database
-    const movement = await prisma.stockMovement.findFirst({
-      where: {
-        shopId: shopAId,
-        productId: createdProductId,
-        type: 'OPENING_STOCK',
-      },
+    const movement = await StockMovementModel.findOne({
+      shopId: shopAId,
+      productId: createdProductId,
+      type: 'OPENING_STOCK',
     });
 
     expect(movement).toBeDefined();
@@ -270,9 +263,7 @@ describe('Phase 2: DukaanOS Products & Inventory Management Integration Tests', 
     expect(res.body.message).toContain('Negative stock rejected');
 
     // Confirm product stock was not changed
-    const product = await prisma.product.findUnique({
-      where: { id: createdProductId },
-    });
+    const product = await ProductModel.findById(createdProductId);
     expect(Number(product?.currentStock)).toBe(38);
   });
 
@@ -341,9 +332,7 @@ describe('Phase 2: DukaanOS Products & Inventory Management Integration Tests', 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
 
-    const product = await prisma.product.findUnique({
-      where: { id: createdProductId },
-    });
+    const product = await ProductModel.findById(createdProductId);
     expect(product?.isActive).toBe(false);
 
     // Now category can be deleted safely since active product count is 0

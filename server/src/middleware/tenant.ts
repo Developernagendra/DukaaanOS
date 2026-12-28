@@ -1,6 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { Role } from '@prisma/client';
-import { prisma } from '../config/prisma.js';
+import { Role, ShopModel, ShopMemberModel } from '../models/index.js';
 import { sendError } from '../utils/apiResponse.js';
 
 export function requireShopAccess(allowedRoles?: Role[]) {
@@ -21,34 +20,32 @@ export function requireShopAccess(allowedRoles?: Role[]) {
 
       // SuperAdmin override for platform maintenance
       if (req.user.isSuperAdmin) {
-        const shop = await prisma.shop.findUnique({
-          where: { id: shopId },
-        });
+        const shop = await ShopModel.findById(shopId).lean();
         if (!shop) {
           return sendError(res, 'Shop not found.', 404);
         }
-        req.shop = shop;
+        const formattedShop = { ...shop, id: (shop as any)._id };
+        req.shop = formattedShop;
+        req.activeRole = 'OWNER';
         return next();
       }
 
       // Check user's active membership in this specific shop
-      const membership = await prisma.shopMember.findUnique({
-        where: {
-          shopId_userId: {
-            shopId,
-            userId: req.user.id,
-          },
-        },
-        include: {
-          shop: true,
-        },
-      });
+      const membership = await ShopMemberModel.findOne({
+        shopId,
+        userId: req.user.id || req.user._id,
+      }).lean();
 
       if (!membership || membership.status !== 'ACTIVE') {
         return sendError(res, 'Access denied. You are not an active member of this shop.', 403);
       }
 
-      if (membership.shop.isSuspended) {
+      const shop = await ShopModel.findById(shopId).lean();
+      if (!shop) {
+        return sendError(res, 'Associated shop not found.', 404);
+      }
+
+      if (shop.isSuspended) {
         return sendError(res, 'This shop account has been suspended. Please contact support.', 403);
       }
 
@@ -60,9 +57,12 @@ export function requireShopAccess(allowedRoles?: Role[]) {
         }
       }
 
-      req.shop = membership.shop;
-      req.shopMember = membership;
-      req.membership = membership;
+      const formattedShop = { ...shop, id: (shop as any)._id };
+      const formattedMember = { ...membership, id: (membership as any)._id, shop: formattedShop };
+
+      req.shop = formattedShop;
+      req.shopMember = formattedMember;
+      req.membership = formattedMember;
       req.activeRole = membership.role;
       return next();
     } catch (error) {

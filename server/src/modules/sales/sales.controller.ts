@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { checkoutSchema, cancelSaleSchema } from './sales.validation.js';
 import * as salesService from './sales.service.js';
+import * as whatsappInvoiceService from './whatsappInvoice.service.js';
 import { sendSuccess, sendError } from '../../utils/apiResponse.js';
 
 export async function searchPosProducts(req: Request, res: Response) {
@@ -26,7 +27,9 @@ export async function checkout(req: Request, res: Response) {
     const parseResult = checkoutSchema.safeParse(req.body);
 
     if (!parseResult.success) {
-      return sendError(res, 'Validation error', 400, parseResult.error.format());
+      const firstIssue = parseResult.error.issues[0];
+      const errorMessage = firstIssue ? `Validation error: ${firstIssue.message}` : 'Validation error';
+      return sendError(res, errorMessage, 400, parseResult.error.format());
     }
 
     const idempotencyKey =
@@ -112,5 +115,46 @@ export async function cancelSale(req: Request, res: Response) {
     return sendSuccess(res, cancelledSale, 'Sale cancelled and stock restored successfully');
   } catch (error: any) {
     return sendError(res, error.message || 'Failed to cancel sale', 400);
+  }
+}
+
+export async function sendWhatsAppInvoice(req: Request, res: Response) {
+  try {
+    const shop = req.shop!;
+    const user = req.user!;
+    const saleId = req.params.id as string;
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone : '';
+    const message = typeof req.body?.message === 'string' ? req.body.message : undefined;
+    const idempotencyKey =
+      (req.headers['x-idempotency-key'] as string) ||
+      (typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : null);
+
+    const result = await whatsappInvoiceService.sendInvoiceOnWhatsApp(shop.id, user.id, saleId, {
+      phone,
+      message,
+      idempotencyKey,
+    });
+    return sendSuccess(res, result, result.notice || 'WhatsApp share processed');
+  } catch (error: any) {
+    return sendError(
+      res,
+      error.message || 'Failed to send invoice on WhatsApp',
+      error.statusCode || 400
+    );
+  }
+}
+
+export async function getWhatsAppInvoiceHistory(req: Request, res: Response) {
+  try {
+    const shop = req.shop!;
+    const saleId = req.params.id as string;
+    const data = await whatsappInvoiceService.listInvoiceWhatsAppHistory(shop.id, saleId);
+    return sendSuccess(res, data, 'WhatsApp share history retrieved');
+  } catch (error: any) {
+    return sendError(
+      res,
+      error.message || 'Failed to load WhatsApp history',
+      error.statusCode || 400
+    );
   }
 }

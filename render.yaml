@@ -1,0 +1,55 @@
+services:
+  - type: web
+    name: dukaanos-api
+    runtime: node
+    rootDir: server
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "5001"
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: MONGO_MAX_POOL_SIZE
+        value: "50"
+      - key: MONGO_MIN_POOL_SIZE
+        value: "5"
+      - key: CLOUDINARY_FOLDER
+        value: dukaanos
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: MSG91_AUTH_KEY
+        sync: false
+      - key: MSG91_WIDGET_ID
+        sync: false
+      - key: MSG91_WIDGET_TOKEN
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: FOUNDER_NAME
+        sync: false
+      - key: FOUNDER_EMAIL
+        sync: false
+      - key: FOUNDER_PHONE
+        sync: false
+      - key: FOUNDER_PASSWORD
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false

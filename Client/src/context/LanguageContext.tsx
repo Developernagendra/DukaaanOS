@@ -1,4 +1,21 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import enTranslations from '../locales/en/translation.json';
+import hiTranslations from '../locales/hi/translation.json';
+import enCommon from '../locales/en/common.json';
+import hiCommon from '../locales/hi/common.json';
+import enMarketplace from '../locales/en/marketplace.json';
+import hiMarketplace from '../locales/hi/marketplace.json';
+import enCustomer from '../locales/en/customer.json';
+import hiCustomer from '../locales/hi/customer.json';
+import enShopkeeper from '../locales/en/shopkeeper.json';
+import hiShopkeeper from '../locales/hi/shopkeeper.json';
+import enPos from '../locales/en/pos.json';
+import hiPos from '../locales/hi/pos.json';
+import enAdmin from '../locales/en/admin.json';
+import hiAdmin from '../locales/hi/admin.json';
+import enValidation from '../locales/en/validation.json';
+import hiValidation from '../locales/hi/validation.json';
+import { SUPPORT_CONFIG } from '../config/support.js';
 
 
 export type Language = 'en' | 'hi';
@@ -37,24 +54,53 @@ export const translations: Translations = {
   navSettings: { en: 'Shop Settings', hi: 'दुकान सेटिंग्स' },
 
   // Auth & Onboarding
-  loginTitle: { en: 'Sign in to your Dukaan', hi: 'अपनी दुकान में लॉगिन करें' },
-  loginSubtitle: { en: 'Enter your registered phone or email', hi: 'अपना रजिस्टर्ड मोबाइल नंबर या ईमेल दर्ज करें' },
-  phoneOrEmail: { en: 'Phone number or Email', hi: 'मोबाइल नंबर या ईमेल' },
+  loginTitle: { en: 'Welcome back!', hi: 'वापस स्वागत है!' },
+  loginSubtitle: { en: 'Apne DukaanOS account mein login karein.', hi: 'अपने DukaanOS खाते में लॉगिन करें।' },
+  brandingHeadline: { en: 'Apni Dukaan, Ab Smart Dukaan.', hi: 'अपनी दुकान, अब स्मार्ट दुकान।' },
+  brandingSubtext: { en: 'Billing, stock, udhaar aur business reports — sab kuch ek hi jagah.', hi: 'बिलिंग, स्टॉक, उधार और बिज़नेस रिपोर्ट्स — सब कुछ एक ही जगह।' },
+  featureBillingTitle: { en: 'Smart Billing', hi: 'स्मार्ट बिलिंग' },
+  featureBillingDesc: { en: 'Fast thermal bills & instant WhatsApp receipts', hi: 'तेज़ थर्मल प्रिंट और WhatsApp इनवॉइस' },
+  featureStockTitle: { en: 'Stock Management', hi: 'स्टॉक मैनेजमेंट' },
+  featureStockDesc: { en: 'Real-time inventory and automated low-stock alerts', hi: 'रियल-टाइम इन्वेंटरी व कम स्टॉक अलर्ट' },
+  featureUdhaarTitle: { en: 'Udhaar Khata', hi: 'उधार खाता' },
+  featureUdhaarDesc: { en: 'Clear customer ledger with zero confusion', hi: 'सटीक बहीखाता और बिना उलझन हिसाब' },
+  phoneOrEmail: { en: 'Email or Mobile Number', hi: 'मोबाइल नंबर या ईमेल' },
+  phoneOrEmailPlaceholder: { en: '10-digit mobile or email@domain.com', hi: '10 अंकों का मोबाइल या ईमेल पता' },
   password: { en: 'Password', hi: 'पासवर्ड' },
-  signInButton: { en: 'Sign In to DukaanOS', hi: 'लॉगिन करें' },
+  passwordPlaceholder: { en: 'Enter your password', hi: 'अपना पासवर्ड दर्ज करें' },
+  rememberMe: { en: 'Remember my number / email', hi: 'मेरा नंबर / ईमेल याद रखें' },
+  forgotPassword: { en: 'Forgot password?', hi: 'पासवर्ड भूल गए?' },
+  signInButton: { en: 'Login Karein', hi: 'लॉगिन करें' },
+  signInLoading: { en: 'Signing in...', hi: 'लॉगिन हो रहा है...' },
   noAccount: { en: "Don't have an account?", hi: 'नया खाता बनाना चाहते हैं?' },
-  registerHere: { en: 'Register your shop free', hi: 'अपनी दुकान फ्री में जोड़ें' },
-  alreadyAccount: { en: 'Already have an account?', hi: 'पहले से खाता है?' },
-  loginHere: { en: 'Sign in here', hi: 'यहाँ लॉगिन करें' },
+  registerHere: { en: 'Register your shop free', hi: 'अपनी दुकान फ्री में रजिस्टर करें' },
+  tabLogin: { en: 'Login Karein', hi: 'लॉगिन करें' },
+  tabRegister: { en: 'Naya Account Banayein', hi: 'नया खाता बनाएं' },
+  confirmPassword: { en: 'Confirm Password', hi: 'पासवर्ड की पुष्टि करें' },
+  confirmPasswordPlaceholder: { en: 'Re-enter your password', hi: 'पासवर्ड दोबारा दर्ज करें' },
+  passwordMismatch: { en: 'Passwords do not match', hi: 'पासवर्ड मेल नहीं खा रहे हैं' },
+  termsAgreement: { en: 'I agree to DukaanOS Merchant Terms & Privacy Policy', hi: 'मैं DukaanOS मर्चेंट नियम व गोपनीयता नीति स्वीकार करता हूँ' },
+  termsRequiredError: { en: 'Please accept Merchant Terms to continue', hi: 'कृपया आगे बढ़ने के लिए नियम स्वीकार करें' },
+  createAccountBtn: { en: 'Create My Free Account', hi: 'Create My Free Account (निःशुल्क खाता बनाएं)' },
+  createAccountLoading: { en: 'Creating your free account...', hi: 'आपका खाता बनाया जा रहा है...' },
+  alreadyAccount: { en: 'Already have an account?', hi: 'क्या आपका पहले से खाता है?' },
+  loginHere: { en: 'Login', hi: 'लॉगिन करें' },
+  forgotPasswordModalTitle: { en: 'Reset DukaanOS Password', hi: 'पासवर्ड रीसेट सहायता' },
+  forgotPasswordStaffInfo: { en: 'Staff Account? Your shop owner or manager can reset your password immediately in Settings > Staff & Roles.', hi: 'स्टाफ अकाउंट? दुकान मालिक या मैनेजर Settings > Staff & Roles से आपका पासवर्ड तुरंत बदल सकते हैं।' },
+  forgotPasswordOwnerInfo: { en: 'Shop Owner? Contact the dedicated DukaanOS Merchant Helpline for instant verification and access recovery.', hi: 'दुकान मालिक? त्वरित वेरिफिकेशन और पासवर्ड रीसेट के लिए DukaanOS मर्चेंट हेल्पलाइन से संपर्क करें।' },
+  closeBtn: { en: 'Close', hi: 'बंद करें' },
+  supportEmail: { en: SUPPORT_CONFIG.email, hi: SUPPORT_CONFIG.email },
+  supportPhone: { en: SUPPORT_CONFIG.whatsappDisplayNumber, hi: SUPPORT_CONFIG.whatsappDisplayNumber },
 
-  registerTitle: { en: 'Register Your Shop', hi: 'नई दुकान रजिस्टर करें' },
-  registerSubtitle: { en: 'Start managing your retail operations in 2 minutes', hi: '2 मिनट में अपनी दुकान का डिजिटल हिसाब शुरू करें' },
-  ownerName: { en: 'Shop Owner Name', hi: 'दुकानदार का नाम' },
-  phoneNumber: { en: '10-digit Mobile Number', hi: '10 अंकों का मोबाइल नंबर' },
-  emailAddress: { en: 'Email Address (Optional)', hi: 'ईमेल पता (वैकल्पिक)' },
-  shopName: { en: 'Dukaan / Store Name', hi: 'दुकान का नाम' },
+  registerTitle: { en: 'Apni Dukaan Ko Digital Banayein!', hi: 'Apni Dukaan Ko Digital Banayein!' },
+  registerSubtitle: { en: 'Start managing your shop smarter. Join DukaanOS for free.', hi: 'अपनी दुकान का हिसाब-किताब आसान बनाएं। DukaanOS से फ्री जुड़ें।' },
+  ownerName: { en: 'Full Name', hi: 'पूरा नाम (Full Name)' },
+  phoneNumber: { en: 'Mobile Number', hi: 'मोबाइल नंबर (Mobile Number)' },
+  emailAddress: { en: 'Email Address (optional)', hi: 'ईमेल पता (वैकल्पिक / Optional)' },
+  shopName: { en: 'Shop Name', hi: 'दुकान का नाम (Shop Name)' },
+  shopCategory: { en: 'Shop Category', hi: 'दुकान की श्रेणी (Shop Category)' },
   preferredLanguage: { en: 'Preferred Language', hi: 'पसंदीदा भाषा' },
-  registerButton: { en: 'Create Shop & Continue', hi: 'दुकान बनाएं और शुरू करें' },
+  registerButton: { en: 'Create My Free Account', hi: 'Create My Free Account' },
 
   // Onboarding Wizard
   onboardingTitle: { en: 'Welcome to DukaanOS!', hi: 'दुकानOS में आपका स्वागत है!' },
@@ -233,35 +279,236 @@ export const translations: Translations = {
   tabCustomers: { en: 'Udhaar & Collections', hi: 'उधार व वसूली' },
   tabSuppliers: { en: 'Suppliers & Payables', hi: 'सप्लायर व खरीदारी' },
   tabExpenses: { en: 'Expenses Breakdown', hi: 'खर्चों का विश्लेषण' },
+
+  // Phase 7: Staff, RBAC, Settings
+  staffTitle: { en: 'Staff & Team Management', hi: 'स्टाफ व टीम प्रबंधन' },
+  staffSubtitle: { en: 'Manage team members, assign roles and control access permissions', hi: 'टीम के सदस्यों, भूमिकाओं और अनुमतियों का प्रबंधन करें' },
+  addStaff: { en: 'Add Staff Member', hi: '+ नया स्टाफ जोड़ें' },
+  staffName: { en: 'Staff Name', hi: 'स्टाफ का नाम' },
+  staffPhone: { en: 'Mobile Number', hi: 'मोबाइल नंबर' },
+  staffRole: { en: 'Role', hi: 'भूमिका (Role)' },
+  staffPassword: { en: 'Temporary Password', hi: 'अस्थायी पासवर्ड' },
+  staffEmail: { en: 'Email (Optional)', hi: 'ईमेल (वैकल्पिक)' },
+  staffStatus: { en: 'Status', hi: 'स्थिति' },
+  staffActive: { en: 'Active', hi: 'सक्रिय' },
+  staffSuspended: { en: 'Suspended', hi: 'निलंबित' },
+  staffJoinedDate: { en: 'Joined', hi: 'शामिल हुए' },
+  changeRole: { en: 'Change Role', hi: 'भूमिका बदलें' },
+  suspendStaff: { en: 'Suspend', hi: 'निलंबित करें' },
+  activateStaff: { en: 'Activate', hi: 'सक्रिय करें' },
+  removeStaff: { en: 'Remove from Shop', hi: 'दुकान से हटाएं' },
+  confirmRemove: { en: 'Are you sure you want to remove this staff member?', hi: 'क्या आप वाकई इस स्टाफ को हटाना चाहते हैं?' },
+  confirmSuspend: { en: 'Are you sure you want to suspend this staff member?', hi: 'क्या आप वाकई इस स्टाफ को निलंबित करना चाहते हैं?' },
+  roleOwner: { en: 'Owner (Full Access)', hi: 'मालिक (पूर्ण अधिकार)' },
+  roleManager: { en: 'Manager', hi: 'मैनेजर' },
+  roleCashier: { en: 'Cashier (POS Only)', hi: 'कैशियर (केवल POS)' },
+  roleStaff: { en: 'Staff (Operations)', hi: 'स्टाफ (सामान्य कार्य)' },
+  roleInventoryStaff: { en: 'Inventory Staff', hi: 'स्टॉक कर्मचारी' },
+  roleReportsViewer: { en: 'Reports Viewer', hi: 'रिपोर्ट दर्शक' },
+  totalStaff: { en: 'Total Staff Members', hi: 'कुल स्टाफ सदस्य' },
+  staffLimit: { en: 'Staff Limit', hi: 'स्टाफ सीमा' },
+  permissions: { en: 'Permissions', hi: 'अनुमतियां' },
+  noStaffYet: { en: 'No staff members added yet. Add your first team member to get started.', hi: 'अभी तक कोई स्टाफ नहीं जोड़ा गया। शुरू करने के लिए अपना पहला टीम सदस्य जोड़ें।' },
+  ownerOnlyAction: { en: 'Only shop owners can perform this action', hi: 'केवल दुकान मालिक ही यह कार्य कर सकते हैं' },
+  lastOwnerWarning: { en: 'Cannot remove or suspend the last shop owner', hi: 'आखिरी दुकान मालिक को हटाना या निलंबित करना संभव नहीं' },
+  shopProfile: { en: 'Shop Profile', hi: 'दुकान की जानकारी' },
+  billingSettings: { en: 'Invoice & Billing Settings', hi: 'बिल व इनवॉइस सेटिंग्स' },
+  accessDenied: { en: 'Access Denied', hi: 'पहुँच अस्वीकृत' },
+  noPermission: { en: 'You do not have permission to access this section', hi: 'आपको इस अनुभाग तक पहुँचने की अनुमति नहीं है' },
 };
+
+function mergeNamespaces(
+  legacy: Record<string, unknown>,
+  namespaces: Record<string, Record<string, unknown>>
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...legacy };
+  for (const [ns, data] of Object.entries(namespaces)) {
+    const existing = merged[ns];
+    if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
+      merged[ns] = { ...(existing as Record<string, unknown>), ...data };
+    } else {
+      merged[ns] = data;
+    }
+  }
+  return merged;
+}
+
+const nestedCatalogs: Record<Language, Record<string, unknown>> = {
+  en: mergeNamespaces(enTranslations as Record<string, unknown>, {
+    common: enCommon as Record<string, unknown>,
+    marketplace: enMarketplace as Record<string, unknown>,
+    customer: enCustomer as Record<string, unknown>,
+    shopkeeper: enShopkeeper as Record<string, unknown>,
+    pos: enPos as Record<string, unknown>,
+    admin: enAdmin as Record<string, unknown>,
+    validation: enValidation as Record<string, unknown>,
+  }),
+  hi: mergeNamespaces(hiTranslations as Record<string, unknown>, {
+    common: hiCommon as Record<string, unknown>,
+    marketplace: hiMarketplace as Record<string, unknown>,
+    customer: hiCustomer as Record<string, unknown>,
+    shopkeeper: hiShopkeeper as Record<string, unknown>,
+    pos: hiPos as Record<string, unknown>,
+    admin: hiAdmin as Record<string, unknown>,
+    validation: hiValidation as Record<string, unknown>,
+  }),
+};
+
+const warnedMissingKeys = new Set<string>();
+
+function warnMissingKey(lang: Language, key: string): void {
+  if (!import.meta.env?.DEV) return;
+  const tag = `${lang}:${key}`;
+  if (warnedMissingKeys.has(tag)) return;
+  warnedMissingKeys.add(tag);
+  // eslint-disable-next-line no-console
+  console.warn(`[i18n] Missing "${lang}" translation key: "${key}"`);
+}
+
+function interpolate(template: string, vars?: Record<string, string | number>): string {
+  if (!vars) return template;
+  return template.replace(/\{\{(\w+)\}\}/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match
+  );
+}
+
+function getNestedValue(obj: Record<string, unknown>, path: string): string | undefined {
+  const parts = path.split('.');
+  let current: unknown = obj;
+  for (const part of parts) {
+    if (current && typeof current === 'object' && part in (current as Record<string, unknown>)) {
+      current = (current as Record<string, unknown>)[part];
+    } else {
+      return undefined;
+    }
+  }
+  return typeof current === 'string' ? current : undefined;
+}
 
 interface LanguageContextType {
   language: Language;
+  locale: 'hi-IN' | 'en-IN';
   setLanguage: (lang: Language) => void;
-  t: (key: string) => string;
+  t: (key: string, vars?: Record<string, string | number>) => string;
+  tStatus: (code?: string | null) => string;
+  tPaymentMethod: (method?: string | null) => string;
+  formatCurrency: (amount: number, maximumFractionDigits?: number) => string;
+  formatNumber: (value: number) => string;
+  formatDate: (value: string | number | Date, options?: Intl.DateTimeFormatOptions) => string;
 }
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [language, setLanguageState] = useState<Language>(() => {
-    return (localStorage.getItem('dukaanos_lang') as Language) || 'hi';
+    try {
+      const saved = localStorage.getItem('dukaanos_lang');
+      if (saved === 'en' || saved === 'hi') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'hi';
   });
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language;
+      document.documentElement.dataset.lang = language;
+    }
+  }, [language]);
 
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
-    localStorage.setItem('dukaanos_lang', lang);
+    try {
+      localStorage.setItem('dukaanos_lang', lang);
+    } catch {
+      // ignore storage errors
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+      document.documentElement.dataset.lang = lang;
+    }
   };
 
-  const t = (key: string): string => {
-    if (translations[key]) {
-      return translations[key][language] || translations[key].en;
+  const locale: 'hi-IN' | 'en-IN' = language === 'hi' ? 'hi-IN' : 'en-IN';
+
+  const t = (key: string, vars?: Record<string, string | number>): string => {
+    const activeNested = getNestedValue(nestedCatalogs[language], key);
+    if (activeNested !== undefined) return interpolate(activeNested, vars);
+
+    if (translations[key]?.[language]) {
+      return interpolate(translations[key][language], vars);
+    }
+
+    warnMissingKey(language, key);
+
+    const fallbackNested = getNestedValue(nestedCatalogs.en, key);
+    if (fallbackNested !== undefined) return interpolate(fallbackNested, vars);
+
+    if (translations[key]?.en) {
+      return interpolate(translations[key].en, vars);
     }
     return key;
   };
 
+  const tStatus = (code?: string | null): string => {
+    if (!code) return '';
+    const normalized = String(code).trim().toUpperCase().replace(/\s+/g, '_');
+    const resolved = getNestedValue(nestedCatalogs[language], `common.statuses.${normalized}`);
+    if (resolved !== undefined) return resolved;
+    return String(code).replace(/_/g, ' ');
+  };
+
+  const tPaymentMethod = (method?: string | null): string => {
+    if (!method) return '';
+    const normalized = String(method).trim().toUpperCase().replace(/\s+/g, '_');
+    const resolved = getNestedValue(nestedCatalogs[language], `common.paymentMethods.${normalized}`);
+    if (resolved !== undefined) return resolved;
+    return String(method).replace(/_/g, ' ');
+  };
+
+  const formatters = useMemo(() => {
+    const formatCurrency = (amount: number, maximumFractionDigits = 2): string => {
+      const safe = Number.isFinite(amount) ? amount : 0;
+      return new Intl.NumberFormat(locale, {
+        style: 'currency',
+        currency: 'INR',
+        minimumFractionDigits: 0,
+        maximumFractionDigits,
+      }).format(safe);
+    };
+
+    const formatNumber = (value: number): string => {
+      const safe = Number.isFinite(value) ? value : 0;
+      return new Intl.NumberFormat(locale).format(safe);
+    };
+
+    const formatDate = (
+      value: string | number | Date,
+      options: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short', year: 'numeric' }
+    ): string => {
+      const d = value instanceof Date ? value : new Date(value);
+      if (Number.isNaN(d.getTime())) return '';
+      return new Intl.DateTimeFormat(locale, options).format(d);
+    };
+
+    return { formatCurrency, formatNumber, formatDate };
+  }, [locale]);
+
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, t }}>
+    <LanguageContext.Provider
+      value={{
+        language,
+        locale,
+        setLanguage,
+        t,
+        tStatus,
+        tPaymentMethod,
+        formatCurrency: formatters.formatCurrency,
+        formatNumber: formatters.formatNumber,
+        formatDate: formatters.formatDate,
+      }}
+    >
       {children}
     </LanguageContext.Provider>
   );

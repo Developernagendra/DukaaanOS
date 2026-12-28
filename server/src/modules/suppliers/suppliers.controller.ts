@@ -7,15 +7,17 @@ import {
   supplierAdjustmentSchema,
 } from './suppliers.validation.js';
 import * as suppliersService from './suppliers.service.js';
+import { generateDisbursementVoucherPdf } from './voucherPdf.js';
 
 export async function listSuppliers(req: Request, res: Response) {
   try {
     const shopId = req.shop!.id;
-    const { search, status, page, limit } = req.query;
+    const { search, status, category, page, limit } = req.query;
 
     const result = await suppliersService.listSuppliers(shopId, {
       search: search as string,
       status: status as any,
+      category: category as string,
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
     });
@@ -23,6 +25,22 @@ export async function listSuppliers(req: Request, res: Response) {
     return sendSuccess(res, result, 'Suppliers retrieved successfully');
   } catch (error: any) {
     return sendError(res, error.message || 'Failed to list suppliers', 500);
+  }
+}
+
+export async function getSupplierDashboardMetrics(req: Request, res: Response) {
+  try {
+    const shopId = req.shop!.id;
+    const { startDate, endDate } = req.query;
+
+    const metrics = await suppliersService.getSupplierDashboardMetrics(shopId, {
+      startDate: startDate as string,
+      endDate: endDate as string,
+    });
+
+    return sendSuccess(res, metrics, 'Supplier dashboard metrics retrieved successfully');
+  } catch (error: any) {
+    return sendError(res, error.message || 'Failed to retrieve supplier metrics', 500);
   }
 }
 
@@ -171,3 +189,59 @@ export async function createSupplierAdjustment(req: Request, res: Response) {
     return sendError(res, error.message || 'Failed to record supplier adjustment', 400);
   }
 }
+
+export async function getDisbursementVoucher(req: Request, res: Response) {
+  try {
+    const shopId = req.shop!.id;
+    const paymentId = req.params.paymentId as string;
+
+    const voucher = await suppliersService.getDisbursementVoucher(shopId, paymentId);
+    if (!voucher) {
+      return sendError(res, 'Disbursement voucher not found in this shop', 404);
+    }
+
+    return sendSuccess(res, voucher, 'Disbursement voucher retrieved successfully');
+  } catch (error: any) {
+    return sendError(res, error.message || 'Failed to retrieve disbursement voucher', 500);
+  }
+}
+
+export async function downloadDisbursementVoucherPdf(req: Request, res: Response) {
+  try {
+    const shopId = req.shop!.id;
+    const paymentId = req.params.paymentId as string;
+
+    const voucher = await suppliersService.getDisbursementVoucher(shopId, paymentId);
+    if (!voucher) {
+      return sendError(res, 'Disbursement voucher not found in this shop', 404);
+    }
+
+    const pdfBuffer = await generateDisbursementVoucherPdf(voucher);
+    const safeVoucherNo = voucher.voucherNumber.replace(/[^a-zA-Z0-9_-]/g, '-');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="Disbursement-Voucher-${safeVoucherNo}.pdf"`
+    );
+    res.setHeader('Content-Length', String(pdfBuffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(pdfBuffer);
+  } catch (error: any) {
+    return sendError(res, error.message || 'Failed to generate voucher PDF', 500);
+  }
+}
+
+export async function deleteSupplier(req: Request, res: Response) {
+  try {
+    const shopId = req.shop!.id;
+    const userId = req.user!.id;
+    const id = req.params.id as string;
+
+    const result = await suppliersService.deleteOrArchiveSupplier(shopId, userId, id);
+    return sendSuccess(res, result, result.message, 200);
+  } catch (error: any) {
+    return sendError(res, error.message || 'Failed to delete or archive supplier', 400);
+  }
+}
+

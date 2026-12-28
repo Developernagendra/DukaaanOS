@@ -1,5 +1,12 @@
-import { Prisma, StockMovementType } from '@prisma/client';
-import { prisma } from '../../config/prisma.js';
+import { withTransaction, uuidv4, toNumber } from '../../config/database.js';
+import {
+  ProductModel,
+  CategoryModel,
+  StockMovementModel,
+  UserModel,
+  AuditLogModel,
+  StockMovementType,
+} from '../../models/index.js';
 
 export async function getInventoryOverview(
   shopId: string,
@@ -16,15 +23,9 @@ export async function getInventoryOverview(
   const skip = (page - 1) * limit;
 
   // Overview summary metrics
-  const allActiveProducts = await prisma.product.findMany({
-    where: { shopId, isActive: true },
-    select: {
-      id: true,
-      currentStock: true,
-      purchaseCost: true,
-      lowStockThreshold: true,
-    },
-  });
+  const allActiveProducts = await ProductModel.find({ shopId, isActive: true })
+    .select('_id currentStock purchaseCost lowStockThreshold')
+    .lean();
 
   let totalValuation = 0;
   let inStockCount = 0;
@@ -32,9 +33,9 @@ export async function getInventoryOverview(
   let outOfStockCount = 0;
 
   for (const p of allActiveProducts) {
-    const stock = Number(p.currentStock);
-    const cost = Number(p.purchaseCost);
-    const threshold = Number(p.lowStockThreshold);
+    const stock = toNumber(p.currentStock);
+    const cost = toNumber(p.purchaseCost);
+    const threshold = toNumber(p.lowStockThreshold);
 
     totalValuation += Math.max(stock, 0) * cost;
 
@@ -49,48 +50,47 @@ export async function getInventoryOverview(
   }
 
   // Filtered paginated list
-  const where: Prisma.ProductWhereInput = {
+  const filter: any = {
     shopId,
     isActive: true,
   };
 
   if (query.categoryId) {
-    where.categoryId = query.categoryId;
+    filter.categoryId = query.categoryId;
   }
 
   if (query.search && query.search.trim()) {
     const s = query.search.trim();
-    where.OR = [
-      { name: { contains: s, mode: 'insensitive' } },
-      { sku: { contains: s, mode: 'insensitive' } },
-      { barcode: { contains: s, mode: 'insensitive' } },
+    const regex = new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    filter.$or = [
+      { name: { $regex: regex } },
+      { sku: { $regex: regex } },
+      { barcode: { $regex: regex } },
     ];
   }
 
   if (query.stockStatus === 'out_of_stock') {
-    where.currentStock = { lte: 0 };
+    filter.currentStock = { $lte: 0 };
   } else if (query.stockStatus === 'in_stock') {
-    where.currentStock = { gt: 0 };
+    filter.currentStock = { $gt: 0 };
+  } else if (query.stockStatus === 'low_stock') {
+    filter.$expr = { $lte: ['$currentStock', '$lowStockThreshold'] };
   }
 
   const [products, total] = await Promise.all([
-    prisma.product.findMany({
-      where,
-      include: {
-        category: {
-          select: { id: true, name: true },
-        },
-      },
-      orderBy: { currentStock: 'asc' }, // Prioritize low items
-      skip,
-      take: limit,
-    }),
-    prisma.product.count({ where }),
+    ProductModel.find(filter).sort({ currentStock: 1 }).skip(skip).limit(limit).lean(),
+    ProductModel.countDocuments(filter),
   ]);
 
+  const categoryIds = products.map((p) => p.categoryId).filter((id): id is string => Boolean(id));
+  const categories = await CategoryModel.find({ _id: { $in: categoryIds } })
+    .select('_id name')
+    .lean();
+  const categoryMap = new Map((categories as any[]).map((c) => [c._id, { id: c._id, name: c.name }]));
+
   const items = products.map((p) => {
-    const stock = Number(p.currentStock);
-    const threshold = Number(p.lowStockThreshold);
+    const stock = toNumber(p.currentStock);
+    const threshold = toNumber(p.lowStockThreshold);
     let status: 'in_stock' | 'low_stock' | 'out_of_stock' = 'in_stock';
     if (stock <= 0) {
       status = 'out_of_stock';
@@ -99,18 +99,18 @@ export async function getInventoryOverview(
     }
 
     return {
-      id: p.id,
+      id: p._id,
       name: p.name,
       sku: p.sku,
       barcode: p.barcode,
-      category: p.category,
+      category: p.categoryId ? categoryMap.get(p.categoryId) || null : null,
       unit: p.unit,
-      purchaseCost: Number(p.purchaseCost),
-      sellingPrice: Number(p.sellingPrice),
+      purchaseCost: toNumber(p.purchaseCost),
+      sellingPrice: toNumber(p.sellingPrice),
       currentStock: stock,
       lowStockThreshold: threshold,
       stockStatus: status,
-      stockValuation: stock * Number(p.purchaseCost),
+      stockValuation: stock * toNumber(p.purchaseCost),
       updatedAt: p.updatedAt,
     };
   });
@@ -146,46 +146,48 @@ export async function getStockMovements(
   const limit = Math.min(Math.max(Number(query.limit) || 25, 1), 100);
   const skip = (page - 1) * limit;
 
-  const where: Prisma.StockMovementWhereInput = {
-    shopId,
-  };
+  const filter: any = { shopId };
 
   if (query.productId) {
-    where.productId = query.productId;
+    filter.productId = query.productId;
   }
 
   if (query.type) {
-    where.type = query.type;
+    filter.type = query.type;
   }
 
   const [movements, total] = await Promise.all([
-    prisma.stockMovement.findMany({
-      where,
-      include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            sku: true,
-            unit: true,
-          },
-        },
-        createdByUser: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-      skip,
-      take: limit,
-    }),
-    prisma.stockMovement.count({ where }),
+    StockMovementModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+    StockMovementModel.countDocuments(filter),
   ]);
 
+  const productIds = movements.map((m) => m.productId).filter((id): id is string => Boolean(id));
+  const userIds = movements.map((m) => m.createdByUserId).filter((id): id is string => Boolean(id));
+
+  const [products, users] = await Promise.all([
+    ProductModel.find({ _id: { $in: productIds } })
+      .select('_id name sku unit')
+      .lean(),
+    UserModel.find({ _id: { $in: userIds } })
+      .select('_id name')
+      .lean(),
+  ]);
+
+  const productMap = new Map((products as any[]).map((p) => [p._id, { id: p._id, name: p.name, sku: p.sku, unit: p.unit }]));
+  const userMap = new Map((users as any[]).map((u) => [u._id, { id: u._id, name: u.name }]));
+
+  const items = movements.map((m) => ({
+    ...m,
+    id: m._id,
+    quantity: toNumber(m.quantity),
+    previousStock: toNumber(m.previousStock),
+    newStock: toNumber(m.newStock),
+    product: productMap.get(m.productId) || null,
+    createdByUser: m.createdByUserId ? userMap.get(m.createdByUserId) || null : null,
+  }));
+
   return {
-    items: movements,
+    items,
     pagination: {
       page,
       limit,
@@ -205,46 +207,64 @@ export async function adjustStock(
     reason: string;
   }
 ) {
-  return await prisma.$transaction(async (tx) => {
-    // 1. Fetch product with row-lock awareness
-    const product = await tx.product.findFirst({
-      where: { id: input.productId, shopId },
-    });
+  return await withTransaction(async (session) => {
+    const qty = Number(input.quantity);
+    if (!Number.isFinite(qty)) {
+      throw new Error('Adjustment quantity must be a valid finite number.');
+    }
+
+    // 1. Fetch product
+    const product = await ProductModel.findOne(
+      {
+        $or: [{ _id: input.productId }, { id: input.productId }],
+        shopId,
+      },
+      null,
+      session ? { session } : {}
+    );
 
     if (!product) {
       throw new Error('Product not found in this shop.');
     }
 
-    const previousStock = Number(product.currentStock);
+    if (product.isActive === false) {
+      throw new Error('Cannot adjust stock for an archived or inactive product.');
+    }
+
+    const previousStock = toNumber(product.currentStock);
     let newStock = previousStock;
     let quantityDelta = 0;
     let movementType: StockMovementType = 'ADJUSTMENT_UP';
 
     switch (input.action) {
       case 'ADD':
-        quantityDelta = input.quantity;
-        newStock = previousStock + input.quantity;
+        quantityDelta = qty;
+        newStock = previousStock + qty;
         movementType = 'ADJUSTMENT_UP';
         break;
 
       case 'REDUCE':
-        quantityDelta = -input.quantity;
-        newStock = previousStock - input.quantity;
+        quantityDelta = -qty;
+        newStock = previousStock - qty;
         movementType = 'ADJUSTMENT_DOWN';
         break;
 
       case 'DAMAGED_EXPIRED':
-        quantityDelta = -input.quantity;
-        newStock = previousStock - input.quantity;
+        quantityDelta = -qty;
+        newStock = previousStock - qty;
         movementType = 'DAMAGED_EXPIRED';
         break;
 
       case 'SET_COUNT':
-        newStock = input.quantity;
+        newStock = qty;
         quantityDelta = newStock - previousStock;
         movementType = quantityDelta >= 0 ? 'ADJUSTMENT_UP' : 'ADJUSTMENT_DOWN';
         break;
     }
+
+    // Precision rounding to avoid JS floating point artifacts
+    newStock = Math.round(newStock * 10000) / 10000;
+    quantityDelta = Math.round(quantityDelta * 10000) / 10000;
 
     // 2. Prevent negative stock
     if (newStock < 0) {
@@ -253,54 +273,69 @@ export async function adjustStock(
       );
     }
 
-    // 3. Atomically update product stock
-    const updatedProduct = await tx.product.update({
-      where: { id: product.id },
-      data: {
-        currentStock: newStock,
-      },
-    });
+    // 3. Update product stock
+    product.currentStock = newStock;
+    await product.save(session ? { session } : {});
 
     // 4. Create immutable StockMovement audit record
-    const movement = await tx.stockMovement.create({
-      data: {
-        shopId,
-        productId: product.id,
-        type: movementType,
+    const movementId = uuidv4();
+    const [movement] = await StockMovementModel.create(
+      [
+        {
+          _id: movementId,
+          shopId,
+          productId: product.id,
+          type: movementType,
+          quantity: quantityDelta,
+          previousStock,
+          newStock,
+          reason: input.reason.trim(),
+          referenceType: 'MANUAL_ADJUSTMENT',
+          createdByUserId: userId,
+        },
+      ],
+      session ? { session } : {}
+    );
+
+    // 5. Audit log
+    await AuditLogModel.create(
+      [
+        {
+          _id: uuidv4(),
+          shopId,
+          userId,
+          action: 'STOCK_ADJUSTED',
+          entity: 'Product',
+          entityId: product.id,
+          details: {
+            action: input.action,
+            quantityDelta,
+            previousStock,
+            newStock,
+            reason: input.reason,
+          },
+        },
+      ],
+      session ? { session } : {}
+    );
+
+    const user = await UserModel.findById(userId).select('_id name').lean();
+
+    return {
+      product: {
+        ...product.toJSON(),
+        currentStock: newStock,
+        purchaseCost: toNumber(product.purchaseCost),
+        sellingPrice: toNumber(product.sellingPrice),
+      },
+      movement: {
+        ...movement.toJSON(),
         quantity: quantityDelta,
         previousStock,
         newStock,
-        reason: input.reason.trim(),
-        referenceType: 'MANUAL_ADJUSTMENT',
-        createdByUserId: userId,
+        product: { id: product.id, name: product.name, unit: product.unit },
+        createdByUser: user ? { id: user._id, name: user.name } : null,
       },
-      include: {
-        product: { select: { id: true, name: true, unit: true } },
-        createdByUser: { select: { id: true, name: true } },
-      },
-    });
-
-    // 5. Audit log
-    await tx.auditLog.create({
-      data: {
-        shopId,
-        userId,
-        action: 'STOCK_ADJUSTED',
-        entity: 'Product',
-        entityId: product.id,
-        details: {
-          action: input.action,
-          quantityDelta,
-          previousStock,
-          newStock,
-          reason: input.reason,
-        },
-      },
-    });
-
-    return {
-      product: updatedProduct,
-      movement,
     };
   });
 }

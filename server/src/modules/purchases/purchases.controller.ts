@@ -1,6 +1,11 @@
 import { Request, Response } from 'express';
 import { sendSuccess, sendError } from '../../utils/apiResponse.js';
-import { createPurchaseSchema, cancelPurchaseSchema } from './purchases.validation.js';
+import {
+  createPurchaseSchema,
+  cancelPurchaseSchema,
+  receivePurchaseSchema,
+  purchaseReturnSchema,
+} from './purchases.validation.js';
 import { recordSupplierPaymentSchema } from '../suppliers/suppliers.validation.js';
 import * as purchasesService from './purchases.service.js';
 import * as suppliersService from '../suppliers/suppliers.service.js';
@@ -128,3 +133,50 @@ export async function cancelPurchase(req: Request, res: Response) {
     return sendError(res, error.message || 'Failed to cancel purchase', 400);
   }
 }
+
+export async function receivePurchase(req: Request, res: Response) {
+  try {
+    const shopId = req.shop!.id;
+    const userId = req.user!.id;
+    const id = req.params.id as string;
+
+    const parsed = receivePurchaseSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(
+        res,
+        parsed.error.errors[0]?.message || 'Validation error',
+        400,
+        { errors: parsed.error.errors }
+      );
+    }
+
+    const result = await purchasesService.receivePurchaseOrder(shopId, userId, id, parsed.data);
+    return sendSuccess(res, result, 'Goods received and stock updated successfully', 200);
+  } catch (error: any) {
+    return sendError(res, error.message || 'Failed to receive goods', 400);
+  }
+}
+
+export async function returnPurchase(req: Request, res: Response) {
+  try {
+    const shopId = req.shop!.id;
+    const userId = req.user!.id;
+    const id = req.params.id as string;
+
+    const parsed = purchaseReturnSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(
+        res,
+        parsed.error.errors[0]?.message || 'Validation error',
+        400,
+        { errors: parsed.error.errors }
+      );
+    }
+
+    const result = await purchasesService.returnPurchaseItems(shopId, userId, id, parsed.data);
+    return sendSuccess(res, result, 'Purchase return processed and stock adjusted successfully', 200);
+  } catch (error: any) {
+    return sendError(res, error.message || 'Failed to process purchase return', 400);
+  }
+}
+

@@ -1,4 +1,6 @@
-const API_BASE = '/api/v1';
+const API_BASE = import.meta.env.VITE_API_URL
+  ? `${import.meta.env.VITE_API_URL}/api/v1`
+  : '/api/v1';
 
 export class ApiError extends Error {
   statusCode: number;
@@ -12,12 +14,25 @@ export class ApiError extends Error {
   }
 }
 
+const inFlightGetRequests = new Map<string, Promise<any>>();
+
 export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
   const token = localStorage.getItem('dukaanos_token');
   const activeShopId = localStorage.getItem('dukaanos_active_shop_id');
+  const method = (options.method || 'GET').toUpperCase();
+
+  // Safe in-flight GET deduplication (cleared immediately on settle, tenant/auth scoped, skipped with AbortSignal)
+  const canDedupe = method === 'GET' && !options.signal;
+  const dedupeKey = canDedupe
+    ? `${token ? token.slice(-16) : 'anon'}:${activeShopId || ''}:${endpoint}`
+    : '';
+  if (canDedupe) {
+    const existing = inFlightGetRequests.get(dedupeKey);
+    if (existing) return existing as Promise<T>;
+  }
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -32,22 +47,36 @@ export async function apiRequest<T = any>(
     headers['x-shop-id'] = activeShopId;
   }
 
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  const exec = (async (): Promise<T> => {
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      credentials: 'include',
+      ...options,
+      headers,
+    });
 
-  const data = await response.json().catch(() => ({}));
+    const data = await response.json().catch(() => ({}));
 
-  if (!response.ok) {
-    if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/register')) {
-      // Clear token on 401 unauthorized
-      localStorage.removeItem('dukaanos_token');
+    if (!response.ok) {
+      if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/register')) {
+        // Clear stale local session flags on 401 unauthorized
+        localStorage.removeItem('dukaanos_token');
+        localStorage.removeItem('dukaanos_active_shop_id');
+        localStorage.removeItem('dukaanos_has_session');
+      }
+      throw new ApiError(data.message || 'Request failed', response.status, data.errors);
     }
-    throw new ApiError(data.message || 'Request failed', response.status, data.errors);
+
+    return data.data;
+  })();
+
+  if (canDedupe) {
+    inFlightGetRequests.set(dedupeKey, exec);
+    exec.finally(() => {
+      inFlightGetRequests.delete(dedupeKey);
+    });
   }
 
-  return data.data;
+  return exec;
 }
 
 export async function downloadReportCsv(endpoint: string, defaultFilename: string) {
@@ -55,6 +84,7 @@ export async function downloadReportCsv(endpoint: string, defaultFilename: strin
   const activeShopId = localStorage.getItem('dukaanos_active_shop_id');
 
   const response = await fetch(`${API_BASE}${endpoint}`, {
+    credentials: 'include',
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(activeShopId ? { 'x-shop-id': activeShopId } : {}),

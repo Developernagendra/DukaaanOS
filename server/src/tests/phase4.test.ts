@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../app.js';
-import { prisma } from '../config/prisma.js';
+import { setupTestDB, teardownTestDB } from './testHelper.js';
+import { CustomerModel, CustomerLedgerEntryModel, ProductModel } from '../models/index.js';
 
 describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integration Tests', () => {
   let ownerAToken = '';
@@ -16,18 +17,7 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
   let testProductId = '';
 
   beforeAll(async () => {
-    // Clean test database tables
-    await prisma.customerLedgerEntry.deleteMany();
-    await prisma.payment.deleteMany();
-    await prisma.saleItem.deleteMany();
-    await prisma.sale.deleteMany();
-    await prisma.idempotencyKey.deleteMany();
-    await prisma.stockMovement.deleteMany();
-    await prisma.product.deleteMany();
-    await prisma.customer.deleteMany();
-    await prisma.shopMember.deleteMany();
-    await prisma.shop.deleteMany();
-    await prisma.user.deleteMany();
+    await setupTestDB();
 
     // 1. Register Owner A with Shop A
     const resA = await request(app)
@@ -95,8 +85,7 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
   });
 
   afterAll(async () => {
-    // Cleanup
-    await prisma.$disconnect();
+    await teardownTestDB();
   });
 
   // TEST 1: Customer Creation with Opening Udhaar Balance
@@ -123,8 +112,9 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
     customerAId = res.body.data.id;
 
     // Verify initial ledger entry was created
-    const ledger = await prisma.customerLedgerEntry.findFirst({
-      where: { customerId: customerAId, shopId: shopAId },
+    const ledger = await CustomerLedgerEntryModel.findOne({
+      customerId: customerAId,
+      shopId: shopAId,
     });
     expect(ledger).toBeTruthy();
     expect(ledger?.type).toBe('DEBIT_ADJUSTMENT');
@@ -211,25 +201,21 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
 
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.totalAmount).toBe('300');
-    expect(res.body.data.paidAmount).toBe('0');
-    expect(res.body.data.dueAmount).toBe('300');
+    expect(Number(res.body.data.totalAmount)).toBe(300);
+    expect(Number(res.body.data.paidAmount)).toBe(0);
+    expect(Number(res.body.data.dueAmount)).toBe(300);
     expect(res.body.data.paymentStatus).toBe('UNPAID');
     creditSaleId = res.body.data.id;
 
     // Verify customer balance increased from 1200 to 1500
-    const cust = await prisma.customer.findUnique({
-      where: { id: customerAId },
-    });
+    const cust = await CustomerModel.findById(customerAId);
     expect(Number(cust?.currentBalance)).toBe(1500);
 
     // Verify append-only ledger entry
-    const entry = await prisma.customerLedgerEntry.findFirst({
-      where: {
-        customerId: customerAId,
-        referenceId: creditSaleId,
-        type: 'CREDIT_SALE',
-      },
+    const entry = await CustomerLedgerEntryModel.findOne({
+      customerId: customerAId,
+      referenceId: creditSaleId,
+      type: 'CREDIT_SALE',
     });
     expect(entry).toBeTruthy();
     expect(Number(entry?.amount)).toBe(300);
@@ -237,9 +223,7 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
     expect(Number(entry?.balanceAfter)).toBe(1500);
 
     // Verify inventory decreased by 2
-    const product = await prisma.product.findUnique({
-      where: { id: testProductId },
-    });
+    const product = await ProductModel.findById(testProductId);
     expect(Number(product?.currentStock)).toBe(98);
   });
 
@@ -278,15 +262,13 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
 
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.totalAmount).toBe('300');
-    expect(res.body.data.paidAmount).toBe('100');
-    expect(res.body.data.dueAmount).toBe('200');
+    expect(Number(res.body.data.totalAmount)).toBe(300);
+    expect(Number(res.body.data.paidAmount)).toBe(100);
+    expect(Number(res.body.data.dueAmount)).toBe(200);
     expect(res.body.data.paymentStatus).toBe('PARTIAL');
 
     // Customer balance: 1500 + 200 = 1700
-    const cust = await prisma.customer.findUnique({
-      where: { id: customerAId },
-    });
+    const cust = await CustomerModel.findById(customerAId);
     expect(Number(cust?.currentBalance)).toBe(1700);
   });
 
@@ -311,12 +293,10 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
     expect(res.body.data.payment.referenceNumber).toBe('UPI-UTR-999888');
 
     // Check ledger entry
-    const entry = await prisma.customerLedgerEntry.findFirst({
-      where: {
-        customerId: customerAId,
-        referenceId: res.body.data.payment.id,
-        type: 'PAYMENT_RECEIVED',
-      },
+    const entry = await CustomerLedgerEntryModel.findOne({
+      customerId: customerAId,
+      referenceId: res.body.data.payment.id,
+      type: 'PAYMENT_RECEIVED',
     });
     expect(entry).toBeTruthy();
     expect(Number(entry?.amount)).toBe(700);
@@ -373,9 +353,7 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
     expect(res2.body.data.customer.currentBalance).toBe(800);
 
     // Verify balance in DB remains 800
-    const cust = await prisma.customer.findUnique({
-      where: { id: customerAId },
-    });
+    const cust = await CustomerModel.findById(customerAId);
     expect(Number(cust?.currentBalance)).toBe(800);
   });
 
@@ -415,9 +393,7 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
     adjustmentEntryId = res.body.data.entry.id;
 
     // Check entry in DB
-    const entry = await prisma.customerLedgerEntry.findUnique({
-      where: { id: adjustmentEntryId },
-    });
+    const entry = await CustomerLedgerEntryModel.findById(adjustmentEntryId);
     expect(entry?.type).toBe('CREDIT_ADJUSTMENT');
     expect(Number(entry?.amount)).toBe(100);
     expect(Number(entry?.balanceBefore)).toBe(800);
@@ -476,18 +452,14 @@ describe('Phase 4: DukaanOS Customers, Udhaar Khata & Payment Collection Integra
     expect(res.body.data.status).toBe('CANCELLED');
 
     // Customer balance decreased by 300
-    const cust = await prisma.customer.findUnique({
-      where: { id: customerAId },
-    });
+    const cust = await CustomerModel.findById(customerAId);
     expect(Number(cust?.currentBalance)).toBe(500);
 
     // RETURN_CREDIT entry added to ledger
-    const returnEntry = await prisma.customerLedgerEntry.findFirst({
-      where: {
-        customerId: customerAId,
-        referenceId: creditSaleId,
-        type: 'RETURN_CREDIT',
-      },
+    const returnEntry = await CustomerLedgerEntryModel.findOne({
+      customerId: customerAId,
+      referenceId: creditSaleId,
+      type: 'RETURN_CREDIT',
     });
     expect(returnEntry).toBeTruthy();
     expect(Number(returnEntry?.amount)).toBe(300);

@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../app.js';
-import { prisma } from '../config/prisma.js';
+import { setupTestDB, teardownTestDB } from './testHelper.js';
+import { ProductModel, StockMovementModel, PaymentModel } from '../models/index.js';
 
 describe('Phase 3: DukaanOS POS Billing, Checkout & Sales Integration Tests', () => {
   let ownerAToken = '';
@@ -16,17 +17,7 @@ describe('Phase 3: DukaanOS POS Billing, Checkout & Sales Integration Tests', ()
   let completedInvoiceNumber = '';
 
   beforeAll(async () => {
-    // Clean test database tables
-    await prisma.stockMovement.deleteMany();
-    await prisma.payment.deleteMany();
-    await prisma.saleItem.deleteMany();
-    await prisma.sale.deleteMany();
-    await prisma.idempotencyKey.deleteMany();
-    await prisma.product.deleteMany();
-    await prisma.productCategory.deleteMany();
-    await prisma.shopMember.deleteMany();
-    await prisma.shop.deleteMany();
-    await prisma.user.deleteMany();
+    await setupTestDB();
 
     // 1. Register Owner A with Shop A
     const resA = await request(app)
@@ -91,7 +82,7 @@ describe('Phase 3: DukaanOS POS Billing, Checkout & Sales Integration Tests', ()
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    await teardownTestDB();
   });
 
   /* ---------------- POS PRODUCTS SEARCH ---------------- */
@@ -137,22 +128,23 @@ describe('Phase 3: DukaanOS POS Billing, Checkout & Sales Integration Tests', ()
 
     // Verify inventory deduction in database:
     // Atta: was 50 -> now 48
-    const atta = await prisma.product.findUnique({ where: { id: attaProductId } });
+    const atta = await ProductModel.findById(attaProductId);
     expect(Number(atta?.currentStock)).toBe(48);
 
     // Salt: was 100 -> now 97
-    const salt = await prisma.product.findUnique({ where: { id: saltProductId } });
+    const salt = await ProductModel.findById(saltProductId);
     expect(Number(salt?.currentStock)).toBe(97);
 
     // Verify StockMovement SALE_OUT was recorded
-    const movements = await prisma.stockMovement.findMany({
-      where: { referenceId: completedSaleId, type: 'SALE_OUT' },
+    const movements = await StockMovementModel.find({
+      referenceId: completedSaleId,
+      type: 'SALE_OUT',
     });
     expect(movements.length).toBe(2);
 
     // Verify Payment table record exists
-    const payment = await prisma.payment.findFirst({
-      where: { saleId: completedSaleId },
+    const payment = await PaymentModel.findOne({
+      saleId: completedSaleId,
     });
     expect(payment).toBeDefined();
     expect(Number(payment?.amount)).toBe(590);
@@ -247,7 +239,7 @@ describe('Phase 3: DukaanOS POS Billing, Checkout & Sales Integration Tests', ()
     const idempotencyKey = 'unique-cart-session-key-12345';
 
     // Current stock of salt
-    const saltBefore = await prisma.product.findUnique({ where: { id: saltProductId } });
+    const saltBefore = await ProductModel.findById(saltProductId);
     const stockBefore = Number(saltBefore?.currentStock);
 
     // First request
@@ -279,7 +271,7 @@ describe('Phase 3: DukaanOS POS Billing, Checkout & Sales Integration Tests', ()
     expect(res2.body.data.invoiceNumber).toBe(invoiceNum1);
 
     // Verify stock only deducted ONCE (2 units, not 4)
-    const saltAfter = await prisma.product.findUnique({ where: { id: saltProductId } });
+    const saltAfter = await ProductModel.findById(saltProductId);
     expect(Number(saltAfter?.currentStock)).toBe(stockBefore - 2);
   });
 
@@ -313,7 +305,7 @@ describe('Phase 3: DukaanOS POS Billing, Checkout & Sales Integration Tests', ()
   /* ---------------- SAFE CANCELLATION & STOCK RESTORATION ---------------- */
 
   it('POST /api/v1/sales/:id/cancel should cancel sale and atomically restore product stock', async () => {
-    const attaBefore = await prisma.product.findUnique({ where: { id: attaProductId } });
+    const attaBefore = await ProductModel.findById(attaProductId);
     const attaStockBefore = Number(attaBefore?.currentStock);
 
     const res = await request(app)
@@ -329,12 +321,13 @@ describe('Phase 3: DukaanOS POS Billing, Checkout & Sales Integration Tests', ()
     expect(res.body.data.status).toBe('CANCELLED');
 
     // Verify stock restored (Atta had 2 bags in completedSaleId)
-    const attaAfter = await prisma.product.findUnique({ where: { id: attaProductId } });
+    const attaAfter = await ProductModel.findById(attaProductId);
     expect(Number(attaAfter?.currentStock)).toBe(attaStockBefore + 2);
 
     // Verify RETURN_IN StockMovement created
-    const returnMovement = await prisma.stockMovement.findFirst({
-      where: { referenceId: completedSaleId, type: 'RETURN_IN' },
+    const returnMovement = await StockMovementModel.findOne({
+      referenceId: completedSaleId,
+      type: 'RETURN_IN',
     });
     expect(returnMovement).toBeDefined();
     expect(returnMovement?.reason).toContain('Customer returned items');

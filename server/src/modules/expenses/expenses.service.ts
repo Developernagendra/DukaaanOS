@@ -1,5 +1,11 @@
-import { Prisma, PaymentMethod } from '@prisma/client';
-import { prisma } from '../../config/prisma.js';
+import { withTransaction, uuidv4, toNumber, toDecimal128 } from '../../config/database.js';
+import {
+  ExpenseModel,
+  SupplierModel,
+  UserModel,
+  AuditLogModel,
+  PaymentMethod,
+} from '../../models/index.js';
 
 const roundPaise = (num: number) => Math.round((num + Number.EPSILON) * 100) / 100;
 
@@ -19,63 +25,77 @@ export async function listExpenses(
   const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 100);
   const skip = (page - 1) * limit;
 
-  const where: Prisma.ExpenseWhereInput = {
-    shopId,
-  };
+  const filter: any = { shopId };
 
   if (query.category) {
-    where.category = query.category;
+    filter.category = query.category;
   }
 
   if (query.paymentMethod) {
-    where.paymentMethod = query.paymentMethod;
+    filter.paymentMethod = query.paymentMethod;
   }
 
   if (query.startDate || query.endDate) {
-    where.expenseDate = {};
+    filter.expenseDate = {};
     if (query.startDate) {
-      where.expenseDate.gte = new Date(query.startDate);
+      filter.expenseDate.$gte = new Date(query.startDate);
     }
     if (query.endDate) {
       const end = new Date(query.endDate);
       end.setHours(23, 59, 59, 999);
-      where.expenseDate.lte = end;
+      filter.expenseDate.$lte = end;
     }
   }
 
   if (query.search && query.search.trim()) {
     const s = query.search.trim();
-    where.OR = [
-      { title: { contains: s, mode: 'insensitive' } },
-      { payeeName: { contains: s, mode: 'insensitive' } },
-      { notes: { contains: s, mode: 'insensitive' } },
-      { referenceNumber: { contains: s, mode: 'insensitive' } },
-      { supplier: { name: { contains: s, mode: 'insensitive' } } },
+    const regex = new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+
+    const matchingSuppliers = await SupplierModel.find({
+      shopId,
+      name: { $regex: regex },
+    })
+      .select('_id')
+      .lean();
+
+    const supplierIds = matchingSuppliers.map((sup) => sup._id);
+
+    filter.$or = [
+      { title: { $regex: regex } },
+      { payeeName: { $regex: regex } },
+      { notes: { $regex: regex } },
+      { referenceNumber: { $regex: regex } },
+      ...(supplierIds.length > 0 ? [{ supplierId: { $in: supplierIds } }] : []),
     ];
   }
 
   const [expenses, total] = await Promise.all([
-    prisma.expense.findMany({
-      where,
-      orderBy: { expenseDate: 'desc' },
-      skip,
-      take: limit,
-      include: {
-        supplier: {
-          select: { id: true, name: true },
-        },
-        recordedByUser: {
-          select: { id: true, name: true },
-        },
-      },
-    }),
-    prisma.expense.count({ where }),
+    ExpenseModel.find(filter)
+      .sort({ expenseDate: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    ExpenseModel.countDocuments(filter),
   ]);
+
+  const supplierIds = expenses.map((e) => e.supplierId).filter((id): id is string => Boolean(id));
+  const userIds = expenses.map((e) => e.recordedByUserId).filter((id): id is string => Boolean(id));
+
+  const [suppliers, users] = await Promise.all([
+    SupplierModel.find({ _id: { $in: supplierIds } }).select('_id name').lean(),
+    UserModel.find({ _id: { $in: userIds } }).select('_id name').lean(),
+  ]);
+
+  const supplierMap = new Map((suppliers as any[]).map((s) => [s._id, { id: s._id, name: s.name }]));
+  const userMap = new Map((users as any[]).map((u) => [u._id, { id: u._id, name: u.name }]));
 
   return {
     expenses: expenses.map((e) => ({
       ...e,
-      amount: Number(e.amount),
+      id: e._id,
+      amount: toNumber(e.amount),
+      supplier: e.supplierId ? supplierMap.get(e.supplierId) || null : null,
+      recordedByUser: e.recordedByUserId ? userMap.get(e.recordedByUserId) || null : null,
     })),
     pagination: {
       page,
@@ -92,48 +112,33 @@ export async function getExpenseSummary(shopId: string) {
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
   const [todayAgg, monthAgg, totalAgg, allExpensesThisMonth] = await Promise.all([
-    prisma.expense.aggregate({
-      where: {
-        shopId,
-        expenseDate: { gte: startOfToday },
-      },
-      _sum: { amount: true },
-      _count: { id: true },
-    }),
-    prisma.expense.aggregate({
-      where: {
-        shopId,
-        expenseDate: { gte: startOfMonth },
-      },
-      _sum: { amount: true },
-      _count: { id: true },
-    }),
-    prisma.expense.aggregate({
-      where: { shopId },
-      _sum: { amount: true },
-      _count: { id: true },
-    }),
-    prisma.expense.findMany({
-      where: {
-        shopId,
-        expenseDate: { gte: startOfMonth },
-      },
-      select: {
-        category: true,
-        amount: true,
-        paymentMethod: true,
-      },
-    }),
+    ExpenseModel.aggregate([
+      { $match: { shopId, expenseDate: { $gte: startOfToday } } },
+      { $group: { _id: null, totalAmount: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]),
+    ExpenseModel.aggregate([
+      { $match: { shopId, expenseDate: { $gte: startOfMonth } } },
+      { $group: { _id: null, totalAmount: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]),
+    ExpenseModel.aggregate([
+      { $match: { shopId } },
+      { $group: { _id: null, totalAmount: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]),
+    ExpenseModel.find({
+      shopId,
+      expenseDate: { $gte: startOfMonth },
+    })
+      .select('category amount paymentMethod')
+      .lean(),
   ]);
 
-  const monthTotal = Number(monthAgg._sum.amount || 0);
+  const monthTotal = monthAgg[0] ? toNumber(monthAgg[0].totalAmount) : 0;
 
-  // Group by category for current month
   const categoryMap = new Map<string, { totalAmount: number; count: number }>();
   const methodMap = new Map<string, number>();
 
   for (const exp of allExpensesThisMonth) {
-    const amt = Number(exp.amount);
+    const amt = toNumber(exp.amount);
     const cat = exp.category;
     const existing = categoryMap.get(cat) || { totalAmount: 0, count: 0 };
     existing.totalAmount = roundPaise(existing.totalAmount + amt);
@@ -160,16 +165,16 @@ export async function getExpenseSummary(shopId: string) {
 
   return {
     today: {
-      totalAmount: roundPaise(Number(todayAgg._sum.amount || 0)),
-      count: todayAgg._count.id || 0,
+      totalAmount: todayAgg[0] ? roundPaise(toNumber(todayAgg[0].totalAmount)) : 0,
+      count: todayAgg[0] ? todayAgg[0].count : 0,
     },
     thisMonth: {
       totalAmount: roundPaise(monthTotal),
-      count: monthAgg._count.id || 0,
+      count: monthAgg[0] ? monthAgg[0].count : 0,
     },
     allTime: {
-      totalAmount: roundPaise(Number(totalAgg._sum.amount || 0)),
-      count: totalAgg._count.id || 0,
+      totalAmount: totalAgg[0] ? roundPaise(toNumber(totalAgg[0].totalAmount)) : 0,
+      count: totalAgg[0] ? totalAgg[0].count : 0,
     },
     categoryBreakdown,
     paymentMethodBreakdown,
@@ -177,25 +182,23 @@ export async function getExpenseSummary(shopId: string) {
 }
 
 export async function getExpenseById(shopId: string, expenseId: string) {
-  const expense = await prisma.expense.findFirst({
-    where: { id: expenseId, shopId },
-    include: {
-      supplier: {
-        select: { id: true, name: true, phone: true },
-      },
-      recordedByUser: {
-        select: { id: true, name: true },
-      },
-    },
-  });
+  const expense = await ExpenseModel.findOne({ _id: expenseId, shopId }).lean();
 
   if (!expense) {
     return null;
   }
 
+  const [supplier, user] = await Promise.all([
+    expense.supplierId ? SupplierModel.findById(expense.supplierId).select('_id name phone').lean() : null,
+    expense.recordedByUserId ? UserModel.findById(expense.recordedByUserId).select('_id name').lean() : null,
+  ]);
+
   return {
     ...expense,
-    amount: Number(expense.amount),
+    id: expense._id,
+    amount: toNumber(expense.amount),
+    supplier: supplier ? { id: supplier._id, name: supplier.name, phone: supplier.phone } : null,
+    recordedByUser: user ? { id: user._id, name: user.name } : null,
   };
 }
 
@@ -220,59 +223,68 @@ export async function createExpense(
 
   // Validate supplier if provided
   if (input.supplierId) {
-    const supplier = await prisma.supplier.findFirst({
-      where: { id: input.supplierId, shopId },
-    });
+    const supplier = await SupplierModel.findOne({ _id: input.supplierId, shopId });
     if (!supplier) {
       throw new Error('Supplier not found in this shop.');
     }
   }
 
-  return await prisma.$transaction(async (tx) => {
-    const expense = await tx.expense.create({
-      data: {
-        shopId,
-        title: input.title.trim(),
-        category: input.category.trim(),
-        amount,
-        paymentMethod: input.paymentMethod || PaymentMethod.CASH,
-        expenseDate,
-        supplierId: input.supplierId || null,
-        payeeName: input.payeeName?.trim() || null,
-        referenceNumber: input.referenceNumber?.trim() || null,
-        receiptUrl: input.receiptUrl?.trim() || null,
-        notes: input.notes?.trim() || null,
-        recordedByUserId: userId,
-      },
-      include: {
-        supplier: {
-          select: { id: true, name: true },
+  return await withTransaction(async (session) => {
+    const expenseId = uuidv4();
+    const [expense] = await ExpenseModel.create(
+      [
+        {
+          _id: expenseId,
+          shopId,
+          title: input.title.trim(),
+          category: input.category.trim(),
+          amount: toDecimal128(amount),
+          paymentMethod: input.paymentMethod || 'CASH',
+          expenseDate,
+          supplierId: input.supplierId || null,
+          payeeName: input.payeeName?.trim() || null,
+          referenceNumber: input.referenceNumber?.trim() || null,
+          receiptUrl: input.receiptUrl?.trim() || null,
+          notes: input.notes?.trim() || null,
+          recordedByUserId: userId,
         },
-        recordedByUser: {
-          select: { id: true, name: true },
-        },
-      },
-    });
+      ],
+      session ? { session } : {}
+    );
 
-    await tx.auditLog.create({
-      data: {
-        shopId,
-        userId,
-        action: 'EXPENSE_RECORDED',
-        entity: 'Expense',
-        entityId: expense.id,
-        details: {
-          title: expense.title,
-          category: expense.category,
-          amount,
-          paymentMethod: expense.paymentMethod,
+    await AuditLogModel.create(
+      [
+        {
+          _id: uuidv4(),
+          shopId,
+          userId,
+          action: 'EXPENSE_RECORDED',
+          entity: 'Expense',
+          entityId: expense.id,
+          details: {
+            title: expense.title,
+            category: expense.category,
+            amount,
+            paymentMethod: expense.paymentMethod,
+          },
         },
-      },
-    });
+      ],
+      session ? { session } : {}
+    );
+
+    let supplier = null;
+    if (expense.supplierId) {
+      const s = await SupplierModel.findById(expense.supplierId).select('_id name').lean();
+      if (s) supplier = { id: s._id, name: s.name };
+    }
+
+    const user = await UserModel.findById(userId).select('_id name').lean();
 
     return {
-      ...expense,
-      amount: Number(expense.amount),
+      ...expense.toJSON(),
+      amount,
+      supplier,
+      recordedByUser: user ? { id: user._id, name: user.name } : null,
     };
   });
 }
@@ -293,57 +305,61 @@ export async function updateExpense(
     notes?: string | null;
   }
 ) {
-  const existing = await prisma.expense.findFirst({
-    where: { id: expenseId, shopId },
-  });
+  const existing = await ExpenseModel.findOne({ _id: expenseId, shopId });
 
   if (!existing) {
     return null;
   }
 
-  const updateData: Prisma.ExpenseUpdateInput = {};
+  // Validate supplier belongs to shop if updating supplier
+  if (input.supplierId) {
+    const supplier = await SupplierModel.findOne({ _id: input.supplierId, shopId });
+    if (!supplier) {
+      throw new Error('Supplier not found in this shop.');
+    }
+  }
+
+  const updateData: any = {};
   if (input.title !== undefined) updateData.title = input.title.trim();
   if (input.category !== undefined) updateData.category = input.category.trim();
-  if (input.amount !== undefined) updateData.amount = roundPaise(Number(input.amount));
+  if (input.amount !== undefined) updateData.amount = toDecimal128(roundPaise(Number(input.amount)));
   if (input.paymentMethod !== undefined) updateData.paymentMethod = input.paymentMethod;
-  if (input.expenseDate !== undefined) updateData.expenseDate = input.expenseDate ? new Date(input.expenseDate) : new Date();
-  if (input.supplierId !== undefined) updateData.supplier = input.supplierId ? { connect: { id: input.supplierId } } : { disconnect: true };
+  if (input.expenseDate !== undefined) {
+    updateData.expenseDate = input.expenseDate ? new Date(input.expenseDate) : new Date();
+  }
+  if (input.supplierId !== undefined) updateData.supplierId = input.supplierId || null;
   if (input.payeeName !== undefined) updateData.payeeName = input.payeeName?.trim() || null;
   if (input.referenceNumber !== undefined) updateData.referenceNumber = input.referenceNumber?.trim() || null;
   if (input.receiptUrl !== undefined) updateData.receiptUrl = input.receiptUrl?.trim() || null;
   if (input.notes !== undefined) updateData.notes = input.notes?.trim() || null;
 
-  const updated = await prisma.expense.update({
-    where: { id: expenseId },
-    data: updateData,
-    include: {
-      supplier: {
-        select: { id: true, name: true },
-      },
-      recordedByUser: {
-        select: { id: true, name: true },
-      },
-    },
-  });
+  const updated = await ExpenseModel.findOneAndUpdate({ _id: expenseId, shopId }, { $set: updateData }, { returnDocument: 'after' }).lean();
+
+  if (!updated) {
+    return null;
+  }
+
+  const [supplier, user] = await Promise.all([
+    updated.supplierId ? SupplierModel.findById(updated.supplierId).select('_id name').lean() : null,
+    updated.recordedByUserId ? UserModel.findById(updated.recordedByUserId).select('_id name').lean() : null,
+  ]);
 
   return {
     ...updated,
-    amount: Number(updated.amount),
+    id: updated._id,
+    amount: toNumber(updated.amount),
+    supplier: supplier ? { id: supplier._id, name: supplier.name } : null,
+    recordedByUser: user ? { id: user._id, name: user.name } : null,
   };
 }
 
 export async function deleteExpense(shopId: string, expenseId: string) {
-  const existing = await prisma.expense.findFirst({
-    where: { id: expenseId, shopId },
-  });
+  const existing = await ExpenseModel.findOne({ _id: expenseId, shopId });
 
   if (!existing) {
     return false;
   }
 
-  await prisma.expense.delete({
-    where: { id: expenseId },
-  });
-
+  await ExpenseModel.deleteOne({ _id: expenseId, shopId });
   return true;
 }

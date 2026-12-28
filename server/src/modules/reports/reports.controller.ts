@@ -120,6 +120,21 @@ export async function getExpensesReport(req: Request, res: Response) {
 // CSV EXPORT CONTROLLER METHODS
 // -------------------------------------------------------------
 
+export async function getPaymentsReport(req: Request, res: Response) {
+  try {
+    const shopId = getShopId(req);
+    const { period, startDate, endDate } = req.query;
+    const report = await reportsService.getPaymentsReport(shopId, {
+      period: period as string,
+      startDate: startDate as string,
+      endDate: endDate as string,
+    });
+    return sendSuccess(res, report, 'Payments & transactions report retrieved');
+  } catch (error: any) {
+    return sendError(res, error.message || 'Failed to retrieve payments report', 500);
+  }
+}
+
 export async function exportSalesCsv(req: Request, res: Response) {
   try {
     const shopId = getShopId(req);

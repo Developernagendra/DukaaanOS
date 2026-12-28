@@ -1,6 +1,16 @@
-import { PrismaClient, Prisma, CustomerLedgerType, PaymentMethod } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { createHash } from 'crypto';
+import { withTransaction, uuidv4, toNumber, toDecimal128 } from '../../config/database.js';
+import {
+  CustomerModel,
+  CustomerLedgerEntryModel,
+  MarketplaceOrderModel,
+  PaymentModel,
+  SaleModel,
+  IdempotencyKeyModel,
+  AuditLogModel,
+  UserModel,
+  PaymentMethod,
+} from '../../models/index.js';
 
 function roundPaise(value: number): number {
   return Math.round(value * 100) / 100;
@@ -20,47 +30,82 @@ export async function listCustomers(
   const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 100);
   const skip = (page - 1) * limit;
 
-  const where: Prisma.CustomerWhereInput = {
-    shopId,
-  };
+  const filter: any = { shopId };
 
   if (query.isActive !== undefined) {
-    where.isActive = query.isActive === 'true' || query.isActive === true;
+    filter.isActive = query.isActive === 'true' || query.isActive === true;
   }
 
   if (query.hasBalance === 'true' || query.hasBalance === true) {
-    where.currentBalance = { gt: 0 };
+    filter.currentBalance = { $gt: 0 };
   }
 
   if (query.search && query.search.trim()) {
     const s = query.search.trim();
-    where.OR = [
-      { name: { contains: s, mode: 'insensitive' } },
-      { phone: { contains: s } },
-    ];
+    const regex = new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    filter.$or = [{ name: { $regex: regex } }, { phone: { $regex: regex } }];
   }
 
   const [customers, total] = await Promise.all([
-    prisma.customer.findMany({
-      where,
-      include: {
-        _count: {
-          select: { sales: true, ledgerEntries: true, payments: true },
-        },
-      },
-      orderBy: [{ currentBalance: 'desc' }, { name: 'asc' }],
-      skip,
-      take: limit,
-    }),
-    prisma.customer.count({ where }),
+    CustomerModel.find(filter)
+      .sort({ currentBalance: -1, name: 1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    CustomerModel.countDocuments(filter),
   ]);
 
+  const customerIds = customers.map((c) => c._id);
+
+  // Aggregated counts & purchase totals (strictly tenant-scoped)
+  const [salesCounts, ledgerCounts, paymentCounts, posSalesTotals] = await Promise.all([
+    SaleModel.aggregate([
+      { $match: { shopId, customerId: { $in: customerIds } } },
+      { $group: { _id: '$customerId', count: { $sum: 1 } } },
+    ]),
+    CustomerLedgerEntryModel.aggregate([
+      { $match: { shopId, customerId: { $in: customerIds } } },
+      { $group: { _id: '$customerId', count: { $sum: 1 } } },
+    ]),
+    PaymentModel.aggregate([
+      { $match: { shopId, customerId: { $in: customerIds } } },
+      { $group: { _id: '$customerId', count: { $sum: 1 } } },
+    ]),
+    SaleModel.aggregate([
+      { $match: { shopId, customerId: { $in: customerIds }, status: 'COMPLETED' } },
+      { $group: { _id: '$customerId', total: { $sum: { $toDouble: '$totalAmount' } } } },
+    ]),
+  ]);
+
+  const salesMap = new Map(salesCounts.map((s) => [s._id, s.count]));
+  const ledgerMap = new Map(ledgerCounts.map((l) => [l._id, l.count]));
+  const paymentMap = new Map(paymentCounts.map((p) => [p._id, p.count]));
+  const posTotalsMap = new Map(posSalesTotals.map((s) => [s._id, roundPaise(Number(s.total || 0))]));
+
   return {
-    items: customers.map((c) => ({
-      ...c,
-      currentBalance: Number(c.currentBalance),
-      creditLimit: c.creditLimit ? Number(c.creditLimit) : null,
-    })),
+    items: customers.map((c) => {
+      const posTotal = posTotalsMap.get(c._id) || 0;
+      const onlineTotal = roundPaise(Number(c.totalPurchases || 0));
+      const pendingOrderAmount = roundPaise(Number(c.pendingOrderAmount || 0));
+      const creditBal = toNumber(c.currentBalance);
+      return {
+        ...c,
+        id: c._id,
+        currentBalance: creditBal,
+        pendingOrderAmount,
+        outstandingTotal: roundPaise(creditBal + pendingOrderAmount),
+        totalPurchases: roundPaise(posTotal + onlineTotal),
+        onlineOrdersCount: Number(c.onlineOrdersCount || 0),
+        isPhoneVerified: Boolean(c.isPhoneVerified),
+        creditLimit: c.creditLimit ? toNumber(c.creditLimit) : null,
+        _count: {
+          sales: salesMap.get(c._id) || 0,
+          onlineOrders: Number(c.onlineOrdersCount || 0),
+          ledgerEntries: ledgerMap.get(c._id) || 0,
+          payments: paymentMap.get(c._id) || 0,
+        },
+      };
+    }),
     pagination: {
       page,
       limit,
@@ -85,14 +130,11 @@ export async function createCustomer(
 ) {
   const phone = input.phone?.trim() || null;
 
-  // Duplicate phone check within the same shop
   if (phone) {
-    const existing = await prisma.customer.findFirst({
-      where: {
-        shopId,
-        phone,
-        isActive: true,
-      },
+    const existing = await CustomerModel.findOne({
+      shopId,
+      phone,
+      isActive: true,
     });
 
     if (existing) {
@@ -104,92 +146,137 @@ export async function createCustomer(
 
   const openingBalance = roundPaise(Number(input.openingBalance) || 0);
 
-  return await prisma.$transaction(async (tx) => {
-    const customer = await tx.customer.create({
-      data: {
-        shopId,
-        name: input.name.trim(),
-        phone,
-        email: input.email?.trim() || null,
-        address: input.address?.trim() || null,
-        notes: input.notes?.trim() || null,
-        creditLimit: input.creditLimit !== undefined && input.creditLimit !== null ? roundPaise(input.creditLimit) : null,
-        currentBalance: openingBalance,
-      },
-    });
-
-    // If opening debt balance is provided, record initial ledger entry
-    if (openingBalance > 0) {
-      await tx.customerLedgerEntry.create({
-        data: {
+  return await withTransaction(async (session) => {
+    const customerId = uuidv4();
+    const [customer] = await CustomerModel.create(
+      [
+        {
+          _id: customerId,
           shopId,
-          customerId: customer.id,
-          type: 'DEBIT_ADJUSTMENT',
-          amount: openingBalance,
-          balanceBefore: 0,
-          balanceAfter: openingBalance,
-          referenceType: 'OPENING_BALANCE',
-          notes: 'Opening Udhaar balance recorded upon customer registration',
-          createdByUserId: userId,
+          name: input.name.trim(),
+          phone,
+          email: input.email?.trim() || null,
+          address: input.address?.trim() || null,
+          notes: input.notes?.trim() || null,
+          creditLimit:
+            input.creditLimit !== undefined && input.creditLimit !== null
+              ? toDecimal128(roundPaise(input.creditLimit))
+              : null,
+          currentBalance: toDecimal128(openingBalance),
+          isActive: true,
         },
-      });
+      ],
+      session ? { session } : {}
+    );
+
+    if (openingBalance > 0) {
+      await CustomerLedgerEntryModel.create(
+        [
+          {
+            _id: uuidv4(),
+            shopId,
+            customerId: customer.id,
+            type: 'DEBIT_ADJUSTMENT',
+            amount: toDecimal128(openingBalance),
+            balanceBefore: toDecimal128(0),
+            balanceAfter: toDecimal128(openingBalance),
+            referenceType: 'OPENING_BALANCE',
+            notes: 'Opening Udhaar balance recorded upon customer registration',
+            createdByUserId: userId,
+          },
+        ],
+        session ? { session } : {}
+      );
     }
 
     return {
-      ...customer,
-      currentBalance: Number(customer.currentBalance),
-      creditLimit: customer.creditLimit ? Number(customer.creditLimit) : null,
+      ...customer.toJSON(),
+      currentBalance: toNumber(customer.currentBalance),
+      creditLimit: customer.creditLimit ? toNumber(customer.creditLimit) : null,
     };
   });
 }
 
 export async function getCustomerById(shopId: string, customerId: string) {
-  const customer = await prisma.customer.findFirst({
-    where: { id: customerId, shopId },
-    include: {
-      _count: {
-        select: { sales: true, ledgerEntries: true, payments: true },
-      },
-      sales: {
-        orderBy: { createdAt: 'desc' },
-        take: 5,
-        select: {
-          id: true,
-          invoiceNumber: true,
-          totalAmount: true,
-          paidAmount: true,
-          dueAmount: true,
-          paymentStatus: true,
-          paymentMethod: true,
-          status: true,
-          createdAt: true,
-        },
-      },
-      payments: {
-        orderBy: { createdAt: 'desc' },
-        take: 5,
-      },
-    },
-  });
+  const customer = await CustomerModel.findOne({ _id: customerId, shopId }).lean();
 
   if (!customer) {
     throw new Error('Customer not found in this shop.');
   }
 
+  const orderOrClauses: any[] = [{ shopCustomerId: customerId }];
+  if (customer.marketplaceUserId) orderOrClauses.push({ customerId: customer.marketplaceUserId });
+  if (customer.phone) orderOrClauses.push({ 'deliveryAddress.phone': customer.phone });
+
+  const [sales, onlineOrders, payments, saleCount, onlineOrderCount, ledgerCount, paymentCount, posAgg] =
+    await Promise.all([
+      SaleModel.find({ customerId, shopId })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .select('_id invoiceNumber totalAmount paidAmount dueAmount paymentStatus paymentMethod status createdAt')
+        .lean(),
+      MarketplaceOrderModel.find({ shopId, $or: orderOrClauses })
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .select('_id orderNumber totalAmount paymentMethod paymentStatus status fulfillmentType items createdAt')
+        .lean(),
+      PaymentModel.find({ customerId, shopId })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean(),
+      SaleModel.countDocuments({ customerId, shopId }),
+      MarketplaceOrderModel.countDocuments({ shopId, $or: orderOrClauses }),
+      CustomerLedgerEntryModel.countDocuments({ customerId, shopId }),
+      PaymentModel.countDocuments({ customerId, shopId }),
+      SaleModel.aggregate([
+        { $match: { shopId, customerId, status: 'COMPLETED' } },
+        { $group: { _id: null, total: { $sum: { $toDouble: '$totalAmount' } } } },
+      ]),
+    ]);
+
+  const posTotal = roundPaise(Number(posAgg[0]?.total || 0));
+  const onlineTotal = roundPaise(Number(customer.totalPurchases || 0));
+  const pendingOrderAmount = roundPaise(Number(customer.pendingOrderAmount || 0));
+
   return {
     ...customer,
-    currentBalance: Number(customer.currentBalance),
-    creditLimit: customer.creditLimit ? Number(customer.creditLimit) : null,
-    sales: customer.sales.map((s) => ({
+    id: customer._id,
+    currentBalance: toNumber(customer.currentBalance),
+    pendingOrderAmount,
+    outstandingTotal: roundPaise(toNumber(customer.currentBalance) + pendingOrderAmount),
+    totalPurchases: roundPaise(posTotal + onlineTotal),
+    onlineOrdersCount: Number(customer.onlineOrdersCount || onlineOrderCount || 0),
+    isPhoneVerified: Boolean(customer.isPhoneVerified),
+    creditLimit: customer.creditLimit ? toNumber(customer.creditLimit) : null,
+    sales: sales.map((s) => ({
       ...s,
-      totalAmount: Number(s.totalAmount),
-      paidAmount: Number(s.paidAmount),
-      dueAmount: Number(s.dueAmount),
+      id: s._id,
+      totalAmount: toNumber(s.totalAmount),
+      paidAmount: toNumber(s.paidAmount),
+      dueAmount: toNumber(s.dueAmount),
     })),
-    payments: customer.payments.map((p) => ({
+    onlineOrders: onlineOrders.map((o: any) => ({
+      id: o._id,
+      orderNumber: o.orderNumber,
+      totalAmount: toNumber(o.totalAmount),
+      paymentMethod: o.paymentMethod,
+      paymentStatus: o.paymentStatus,
+      status: o.status,
+      fulfillmentType: o.fulfillmentType,
+      itemsCount: Array.isArray(o.items) ? o.items.length : 0,
+      createdAt: o.createdAt,
+    })),
+    payments: payments.map((p) => ({
       ...p,
-      amount: Number(p.amount),
+      id: p._id,
+      amount: toNumber(p.amount),
     })),
+    _count: {
+      sales: saleCount,
+      onlineOrders: onlineOrderCount,
+      ledgerEntries: ledgerCount,
+      payments: paymentCount,
+    },
   };
 }
 
@@ -206,9 +293,7 @@ export async function updateCustomer(
     isActive?: boolean;
   }
 ) {
-  const customer = await prisma.customer.findFirst({
-    where: { id: customerId, shopId },
-  });
+  const customer = await CustomerModel.findOne({ _id: customerId, shopId });
 
   if (!customer) {
     throw new Error('Customer not found in this shop.');
@@ -217,13 +302,11 @@ export async function updateCustomer(
   const phone = input.phone !== undefined ? (input.phone?.trim() || null) : undefined;
 
   if (phone && phone !== customer.phone) {
-    const existing = await prisma.customer.findFirst({
-      where: {
-        shopId,
-        phone,
-        isActive: true,
-        id: { not: customerId },
-      },
+    const existing = await CustomerModel.findOne({
+      shopId,
+      phone,
+      isActive: true,
+      _id: { $ne: customerId },
     });
 
     if (existing) {
@@ -231,25 +314,28 @@ export async function updateCustomer(
     }
   }
 
-  const updated = await prisma.customer.update({
-    where: { id: customerId },
-    data: {
-      ...(input.name ? { name: input.name.trim() } : {}),
-      ...(phone !== undefined ? { phone } : {}),
-      ...(input.email !== undefined ? { email: input.email?.trim() || null } : {}),
-      ...(input.address !== undefined ? { address: input.address?.trim() || null } : {}),
-      ...(input.notes !== undefined ? { notes: input.notes?.trim() || null } : {}),
-      ...(input.creditLimit !== undefined
-        ? { creditLimit: input.creditLimit !== null ? roundPaise(input.creditLimit) : null }
-        : {}),
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-    },
-  });
+  const updateData: any = {};
+  if (input.name) updateData.name = input.name.trim();
+  if (phone !== undefined) updateData.phone = phone;
+  if (input.email !== undefined) updateData.email = input.email?.trim() || null;
+  if (input.address !== undefined) updateData.address = input.address?.trim() || null;
+  if (input.notes !== undefined) updateData.notes = input.notes?.trim() || null;
+  if (input.creditLimit !== undefined) {
+    updateData.creditLimit = input.creditLimit !== null ? toDecimal128(roundPaise(input.creditLimit)) : null;
+  }
+  if (input.isActive !== undefined) updateData.isActive = input.isActive;
+
+  const updated = await CustomerModel.findOneAndUpdate({ _id: customerId, shopId }, { $set: updateData }, { returnDocument: 'after' }).lean();
+
+  if (!updated) {
+    throw new Error('Customer not found in this shop.');
+  }
 
   return {
     ...updated,
-    currentBalance: Number(updated.currentBalance),
-    creditLimit: updated.creditLimit ? Number(updated.creditLimit) : null,
+    id: updated._id,
+    currentBalance: toNumber(updated.currentBalance),
+    creditLimit: updated.creditLimit ? toNumber(updated.creditLimit) : null,
   };
 }
 
@@ -258,9 +344,7 @@ export async function getCustomerLedger(
   customerId: string,
   query: { page?: number; limit?: number }
 ) {
-  const customer = await prisma.customer.findFirst({
-    where: { id: customerId, shopId },
-  });
+  const customer = await CustomerModel.findOne({ _id: customerId, shopId }).lean();
 
   if (!customer) {
     throw new Error('Customer not found in this shop.');
@@ -271,33 +355,54 @@ export async function getCustomerLedger(
   const skip = (page - 1) * limit;
 
   const [entries, total] = await Promise.all([
-    prisma.customerLedgerEntry.findMany({
-      where: { customerId, shopId },
-      include: {
-        createdByUser: { select: { id: true, name: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      skip,
-      take: limit,
-    }),
-    prisma.customerLedgerEntry.count({
-      where: { customerId, shopId },
-    }),
+    CustomerLedgerEntryModel.find({ customerId, shopId })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    CustomerLedgerEntryModel.countDocuments({ customerId, shopId }),
   ]);
+
+  const userIds = entries.map((e) => e.createdByUserId).filter((id): id is string => Boolean(id));
+  const entryIds = entries.map((e) => e._id);
+  const [users, reversals] = await Promise.all([
+    UserModel.find({ _id: { $in: userIds } })
+      .select('_id name')
+      .lean(),
+    entryIds.length > 0
+      ? CustomerLedgerEntryModel.find({
+        shopId,
+        customerId,
+        reversalOfEntryId: { $in: entryIds },
+      })
+        .select('reversalOfEntryId')
+        .lean()
+      : Promise.resolve([]),
+  ]);
+  const userMap = new Map((users as any[]).map((u) => [u._id, { id: u._id, name: u.name }]));
+  const reversedIds = new Set(
+    (reversals as any[]).map((r) => r.reversalOfEntryId).filter(Boolean)
+  );
 
   return {
     customer: {
-      id: customer.id,
+      id: customer._id,
       name: customer.name,
       phone: customer.phone,
-      currentBalance: Number(customer.currentBalance),
-      creditLimit: customer.creditLimit ? Number(customer.creditLimit) : null,
+      currentBalance: toNumber(customer.currentBalance),
+      creditLimit: customer.creditLimit ? toNumber(customer.creditLimit) : null,
     },
     items: entries.map((e) => ({
       ...e,
-      amount: Number(e.amount),
-      balanceBefore: Number(e.balanceBefore),
-      balanceAfter: Number(e.balanceAfter),
+      id: e._id,
+      amount: toNumber(e.amount),
+      balanceBefore: toNumber(e.balanceBefore),
+      balanceAfter: toNumber(e.balanceAfter),
+      reason: e.reason || e.notes || null,
+      referenceNumber: e.referenceNumber || null,
+      adjustmentDate: e.adjustmentDate || null,
+      isReversed: reversedIds.has(e._id),
+      createdByUser: e.createdByUserId ? userMap.get(e.createdByUserId) || null : null,
     })),
     pagination: {
       page,
@@ -313,9 +418,7 @@ export async function getCustomerSales(
   customerId: string,
   query: { page?: number; limit?: number }
 ) {
-  const customer = await prisma.customer.findFirst({
-    where: { id: customerId, shopId },
-  });
+  const customer = await CustomerModel.findOne({ _id: customerId, shopId }).lean();
 
   if (!customer) {
     throw new Error('Customer not found in this shop.');
@@ -326,25 +429,23 @@ export async function getCustomerSales(
   const skip = (page - 1) * limit;
 
   const [sales, total] = await Promise.all([
-    prisma.sale.findMany({
-      where: { customerId, shopId },
-      include: {
-        _count: { select: { items: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      skip,
-      take: limit,
-    }),
-    prisma.sale.count({ where: { customerId, shopId } }),
+    SaleModel.find({ customerId, shopId })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    SaleModel.countDocuments({ customerId, shopId }),
   ]);
 
   return {
     items: sales.map((s) => ({
       ...s,
-      subtotal: Number(s.subtotal),
-      totalAmount: Number(s.totalAmount),
-      paidAmount: Number(s.paidAmount),
-      dueAmount: Number(s.dueAmount),
+      id: s._id,
+      subtotal: toNumber(s.subtotal),
+      totalAmount: toNumber(s.totalAmount),
+      paidAmount: toNumber(s.paidAmount),
+      dueAmount: toNumber(s.dueAmount),
+      _count: { items: s.items ? s.items.length : 0 },
     })),
     pagination: {
       page,
@@ -374,13 +475,9 @@ export async function recordCustomerPayment(
 
   // Idempotency check
   if (input.idempotencyKey) {
-    const existing = await prisma.idempotencyKey.findUnique({
-      where: {
-        shopId_key: {
-          shopId,
-          key: input.idempotencyKey,
-        },
-      },
+    const existing = await IdempotencyKeyModel.findOne({
+      shopId,
+      key: input.idempotencyKey,
     });
 
     if (existing) {
@@ -388,16 +485,18 @@ export async function recordCustomerPayment(
     }
   }
 
-  const result = await prisma.$transaction(async (tx) => {
-    const customer = await tx.customer.findFirst({
-      where: { id: customerId, shopId },
-    });
+  const result = await withTransaction(async (session) => {
+    const customer = await CustomerModel.findOne(
+      { _id: customerId, shopId },
+      null,
+      session ? { session } : {}
+    );
 
     if (!customer) {
       throw new Error('Customer not found in this shop.');
     }
 
-    const balanceBefore = Number(customer.currentBalance);
+    const balanceBefore = toNumber(customer.currentBalance);
 
     if (balanceBefore <= 0) {
       throw new Error('Customer has no outstanding balance to pay.');
@@ -412,55 +511,63 @@ export async function recordCustomerPayment(
     const balanceAfter = roundPaise(balanceBefore - paymentAmount);
 
     // 1. Create Payment Record
-    const payment = await tx.payment.create({
-      data: {
-        shopId,
-        customerId,
-        amount: paymentAmount,
-        method: input.method,
-        referenceNumber: input.referenceNumber?.trim() || null,
-        notes: input.notes?.trim() || null,
-        recordedByUserId: userId,
-      },
-    });
+    const paymentId = uuidv4();
+    const [payment] = await PaymentModel.create(
+      [
+        {
+          _id: paymentId,
+          shopId,
+          customerId,
+          amount: toDecimal128(paymentAmount),
+          method: input.method,
+          referenceNumber: input.referenceNumber?.trim() || null,
+          notes: input.notes?.trim() || null,
+          recordedByUserId: userId,
+        },
+      ],
+      session ? { session } : {}
+    );
 
     // 2. Append-only CustomerLedgerEntry
-    const ledgerEntry = await tx.customerLedgerEntry.create({
-      data: {
-        shopId,
-        customerId,
-        type: 'PAYMENT_RECEIVED',
-        amount: paymentAmount,
-        balanceBefore,
-        balanceAfter,
-        referenceType: 'PAYMENT',
-        referenceId: payment.id,
-        notes: input.notes?.trim() || `Payment received via ${input.method}`,
-        createdByUserId: userId,
-      },
-    });
+    const ledgerId = uuidv4();
+    const [ledgerEntry] = await CustomerLedgerEntryModel.create(
+      [
+        {
+          _id: ledgerId,
+          shopId,
+          customerId,
+          type: 'PAYMENT_RECEIVED',
+          amount: toDecimal128(paymentAmount),
+          balanceBefore: toDecimal128(balanceBefore),
+          balanceAfter: toDecimal128(balanceAfter),
+          referenceType: 'PAYMENT',
+          referenceId: payment.id,
+          notes: input.notes?.trim() || `Payment received via ${input.method}`,
+          createdByUserId: userId,
+        },
+      ],
+      session ? { session } : {}
+    );
 
     // 3. Atomically update Customer balance
-    const updatedCustomer = await tx.customer.update({
-      where: { id: customerId },
-      data: { currentBalance: balanceAfter },
-    });
+    customer.currentBalance = toDecimal128(balanceAfter);
+    await customer.save(session ? { session } : {});
 
     return {
       payment: {
-        ...payment,
-        amount: Number(payment.amount),
+        ...payment.toJSON(),
+        amount: toNumber(payment.amount),
       },
       ledgerEntry: {
-        ...ledgerEntry,
-        amount: Number(ledgerEntry.amount),
-        balanceBefore: Number(ledgerEntry.balanceBefore),
-        balanceAfter: Number(ledgerEntry.balanceAfter),
+        ...ledgerEntry.toJSON(),
+        amount: toNumber(ledgerEntry.amount),
+        balanceBefore: toNumber(ledgerEntry.balanceBefore),
+        balanceAfter: toNumber(ledgerEntry.balanceAfter),
       },
       customer: {
-        id: updatedCustomer.id,
-        name: updatedCustomer.name,
-        currentBalance: Number(updatedCustomer.currentBalance),
+        id: customer.id,
+        name: customer.name,
+        currentBalance: balanceAfter,
       },
       isCached: false,
     };
@@ -469,19 +576,18 @@ export async function recordCustomerPayment(
   // Store idempotency key if provided
   if (input.idempotencyKey) {
     const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 1); // 24 hours expiry
+    expiresAt.setDate(expiresAt.getDate() + 1);
 
-    await prisma.idempotencyKey.create({
-      data: {
-        shopId,
-        key: input.idempotencyKey,
-        endpoint: `/api/v1/customers/${customerId}/payments`,
-        requestPayloadHash: 'hash',
-        responseStatusCode: 201,
-        responseBody: result as any,
-        expiresAt,
-      },
-    }).catch(() => {});
+    await IdempotencyKeyModel.create({
+      _id: uuidv4(),
+      shopId,
+      key: input.idempotencyKey,
+      endpoint: `/api/v1/customers/${customerId}/payments`,
+      requestPayloadHash: 'hash',
+      responseStatusCode: 201,
+      responseBody: result as any,
+      expiresAt,
+    }).catch(() => { });
   }
 
   return { data: result, isCached: false };
@@ -497,22 +603,26 @@ export async function getCustomerPayments(
   const skip = (page - 1) * limit;
 
   const [payments, total] = await Promise.all([
-    prisma.payment.findMany({
-      where: { customerId, shopId },
-      include: {
-        recordedByUser: { select: { id: true, name: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      skip,
-      take: limit,
-    }),
-    prisma.payment.count({ where: { customerId, shopId } }),
+    PaymentModel.find({ customerId, shopId })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    PaymentModel.countDocuments({ customerId, shopId }),
   ]);
+
+  const userIds = payments.map((p) => p.recordedByUserId).filter((id): id is string => Boolean(id));
+  const users = await UserModel.find({ _id: { $in: userIds } })
+    .select('_id name')
+    .lean();
+  const userMap = new Map((users as any[]).map((u) => [u._id, { id: u._id, name: u.name }]));
 
   return {
     items: payments.map((p) => ({
       ...p,
-      amount: Number(p.amount),
+      id: p._id,
+      amount: toNumber(p.amount),
+      recordedByUser: p.recordedByUserId ? userMap.get(p.recordedByUserId) || null : null,
     })),
     pagination: {
       page,
@@ -531,105 +641,301 @@ export async function createLedgerAdjustment(
     type: 'DEBIT_ADJUSTMENT' | 'CREDIT_ADJUSTMENT' | 'REVERSAL';
     amount: number;
     reason: string;
+    adjustmentDate?: Date | null;
+    referenceNumber?: string | null;
+    notes?: string | null;
     reversalOfEntryId?: string | null;
+    idempotencyKey?: string | null;
+    ipAddress?: string | null;
+    userAgent?: string | null;
   }
 ) {
   const amount = roundPaise(input.amount);
-  if (amount <= 0) {
+  if (!Number.isFinite(amount) || amount <= 0) {
     throw new Error('Adjustment amount must be greater than zero.');
   }
 
-  return await prisma.$transaction(async (tx) => {
-    const customer = await tx.customer.findFirst({
-      where: { id: customerId, shopId },
-    });
+  const trimmedReason = input.reason.trim();
+  if (trimmedReason.length < 3) {
+    throw new Error('A clear reason of at least 3 characters is required.');
+  }
 
-    if (!customer) {
-      throw new Error('Customer not found in this shop.');
-    }
+  const trimmedRef = input.referenceNumber?.trim() || null;
+  const trimmedNotes = input.notes?.trim() || null;
+  const effectiveDate = input.adjustmentDate instanceof Date && !isNaN(input.adjustmentDate.getTime())
+    ? input.adjustmentDate
+    : new Date();
+  const idempotencyKey = input.idempotencyKey?.trim() || null;
+  const endpoint = `/api/v1/customers/${customerId}/adjustments`;
 
-    const balanceBefore = Number(customer.currentBalance);
-    let balanceAfter: number;
-
-    if (input.type === 'DEBIT_ADJUSTMENT') {
-      balanceAfter = roundPaise(balanceBefore + amount);
-    } else if (input.type === 'CREDIT_ADJUSTMENT') {
-      if (amount > balanceBefore) {
-        throw new Error(
-          `Credit adjustment (₹${amount.toFixed(2)}) cannot exceed customer's outstanding balance of ₹${balanceBefore.toFixed(2)}.`
-        );
-      }
-      balanceAfter = roundPaise(balanceBefore - amount);
-    } else if (input.type === 'REVERSAL') {
-      if (!input.reversalOfEntryId) {
-        throw new Error('Reversal requires referencing a valid entry ID.');
-      }
-
-      const originalEntry = await tx.customerLedgerEntry.findFirst({
-        where: { id: input.reversalOfEntryId, customerId, shopId },
-      });
-
-      if (!originalEntry) {
-        throw new Error('Referenced ledger entry to reverse was not found.');
-      }
-
-      // Check if entry was already reversed
-      const existingReversal = await tx.customerLedgerEntry.findFirst({
-        where: { reversalOfEntryId: originalEntry.id, shopId },
-      });
-
-      if (existingReversal) {
-        throw new Error('This ledger entry has already been reversed.');
-      }
-
-      // If original was debit (e.g. CREDIT_SALE, DEBIT_ADJUSTMENT), reversing decreases debt
-      if (originalEntry.type === 'CREDIT_SALE' || originalEntry.type === 'DEBIT_ADJUSTMENT') {
-        balanceAfter = roundPaise(balanceBefore - amount);
-        if (balanceAfter < 0) {
-          throw new Error('Reversal would result in a negative customer balance.');
-        }
-      } else {
-        // Original was payment or credit adjustment, reversing increases debt
-        balanceAfter = roundPaise(balanceBefore + amount);
-      }
-    } else {
-      throw new Error('Invalid adjustment type.');
-    }
-
-    const entry = await tx.customerLedgerEntry.create({
-      data: {
-        shopId,
+  const payloadHash = createHash('sha256')
+    .update(
+      JSON.stringify({
         customerId,
         type: input.type,
         amount,
-        balanceBefore,
-        balanceAfter,
-        referenceType: input.type === 'REVERSAL' ? 'REVERSAL' : 'ADJUSTMENT',
+        reason: trimmedReason,
+        referenceNumber: trimmedRef,
+        notes: trimmedNotes,
         reversalOfEntryId: input.reversalOfEntryId || null,
-        notes: input.reason.trim(),
-        createdByUserId: userId,
-      },
-    });
+        adjustmentDate: input.adjustmentDate ? input.adjustmentDate.toISOString().slice(0, 10) : null,
+      })
+    )
+    .digest('hex');
 
-    const updatedCustomer = await tx.customer.update({
-      where: { id: customerId },
-      data: { currentBalance: balanceAfter },
-    });
+  if (idempotencyKey) {
+    const existing = await IdempotencyKeyModel.findOne({ shopId, key: idempotencyKey }).lean();
+    if (existing) {
+      if (existing.endpoint !== endpoint || existing.requestPayloadHash !== payloadHash) {
+        throw new Error('Idempotency key has already been used for a different adjustment payload.');
+      }
+      return { data: existing.responseBody as any, isCached: true };
+    }
+  }
 
-    return {
-      entry: {
-        ...entry,
-        amount: Number(entry.amount),
-        balanceBefore: Number(entry.balanceBefore),
-        balanceAfter: Number(entry.balanceAfter),
-      },
-      customer: {
-        id: updatedCustomer.id,
-        name: updatedCustomer.name,
-        currentBalance: Number(updatedCustomer.currentBalance),
-      },
-    };
-  });
+  const MAX_RETRIES = 5;
+
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const responseData = await withTransaction(async (session) => {
+        if (idempotencyKey) {
+          const existingInTx = await IdempotencyKeyModel.findOne(
+            { shopId, key: idempotencyKey },
+            null,
+            session ? { session } : {}
+          ).lean();
+          if (existingInTx) {
+            if (existingInTx.endpoint !== endpoint || existingInTx.requestPayloadHash !== payloadHash) {
+              throw new Error('Idempotency key has already been used for a different adjustment payload.');
+            }
+            return { cached: true, payload: existingInTx.responseBody as any };
+          }
+        }
+
+        const customer = await CustomerModel.findOne(
+          { _id: customerId, shopId },
+          null,
+          session ? { session } : {}
+        );
+
+        if (!customer) {
+          throw new Error('Customer not found in this shop.');
+        }
+
+        const expectedBalanceDecimal = customer.currentBalance;
+        const balanceBefore = toNumber(expectedBalanceDecimal);
+        let balanceAfter: number;
+
+        if (input.type === 'DEBIT_ADJUSTMENT') {
+          balanceAfter = roundPaise(balanceBefore + amount);
+        } else if (input.type === 'CREDIT_ADJUSTMENT') {
+          if (amount > balanceBefore) {
+            throw new Error(
+              `Credit adjustment (₹${amount.toFixed(2)}) cannot exceed customer's outstanding balance of ₹${balanceBefore.toFixed(2)}.`
+            );
+          }
+          balanceAfter = roundPaise(balanceBefore - amount);
+        } else if (input.type === 'REVERSAL') {
+          if (!input.reversalOfEntryId) {
+            throw new Error('Reversal requires referencing a valid entry ID.');
+          }
+
+          const originalEntry = await CustomerLedgerEntryModel.findOne(
+            { _id: input.reversalOfEntryId, customerId, shopId },
+            null,
+            session ? { session } : {}
+          );
+
+          if (!originalEntry) {
+            throw new Error('Referenced ledger entry to reverse was not found.');
+          }
+
+          if (originalEntry.type === 'REVERSAL') {
+            throw new Error('A reversal entry cannot be reversed directly.');
+          }
+
+          const existingReversal = await CustomerLedgerEntryModel.findOne(
+            { reversalOfEntryId: originalEntry.id, shopId },
+            null,
+            session ? { session } : {}
+          );
+
+          if (existingReversal) {
+            throw new Error('This ledger entry has already been reversed.');
+          }
+
+          const origAmount = toNumber(originalEntry.amount);
+          if (Math.abs(amount - origAmount) > 0.01) {
+            throw new Error(
+              `Reversal amount (₹${amount.toFixed(2)}) must match the original entry amount of ₹${origAmount.toFixed(2)}.`
+            );
+          }
+
+          if (originalEntry.type === 'CREDIT_SALE' || originalEntry.type === 'DEBIT_ADJUSTMENT') {
+            balanceAfter = roundPaise(balanceBefore - amount);
+            if (balanceAfter < 0) {
+              throw new Error('Reversal would result in a negative customer balance.');
+            }
+          } else {
+            balanceAfter = roundPaise(balanceBefore + amount);
+          }
+        } else {
+          throw new Error('Invalid adjustment type.');
+        }
+
+        // Atomic conditional update to prevent lost updates under concurrent adjustments
+        const updatedCustomer = await CustomerModel.findOneAndUpdate(
+          { _id: customerId, shopId, currentBalance: expectedBalanceDecimal },
+          { $set: { currentBalance: toDecimal128(balanceAfter) } },
+          { returnDocument: 'after', ...(session ? { session } : {}) }
+        );
+
+        if (!updatedCustomer) {
+          const retryErr: any = new Error('CONCURRENT_BALANCE_CONFLICT');
+          retryErr.isRetryableConflict = true;
+          throw retryErr;
+        }
+
+        let entry;
+        try {
+          const [created] = await CustomerLedgerEntryModel.create(
+            [
+              {
+                _id: uuidv4(),
+                shopId,
+                customerId,
+                type: input.type,
+                amount: toDecimal128(amount),
+                balanceBefore: toDecimal128(balanceBefore),
+                balanceAfter: toDecimal128(balanceAfter),
+                referenceType: input.type === 'REVERSAL' ? 'REVERSAL' : 'ADJUSTMENT',
+                referenceNumber: trimmedRef,
+                reversalOfEntryId: input.reversalOfEntryId || null,
+                reason: trimmedReason,
+                adjustmentDate: effectiveDate,
+                // Preserve `notes` matching `reason` when separate notes are omitted for backwards compatibility
+                notes: trimmedNotes || trimmedReason,
+                createdByUserId: userId,
+              },
+            ],
+            session ? { session } : {}
+          );
+          entry = created;
+        } catch (createErr) {
+          // Best-effort rollback in standalone MongoDB mode (transactions auto-rollback on error)
+          if (!session) {
+            await CustomerModel.findOneAndUpdate(
+              { _id: customerId, shopId, currentBalance: toDecimal128(balanceAfter) },
+              { $set: { currentBalance: expectedBalanceDecimal } }
+            ).catch(() => { });
+          }
+          throw createErr;
+        }
+
+        await AuditLogModel.create(
+          [
+            {
+              _id: uuidv4(),
+              shopId,
+              userId,
+              action: input.type === 'REVERSAL' ? 'LEDGER_REVERSAL' : 'LEDGER_ADJUSTMENT',
+              entity: 'CustomerLedgerEntry',
+              entityId: entry.id,
+              details: {
+                customerId,
+                customerName: updatedCustomer.name,
+                type: input.type,
+                amount,
+                balanceBefore,
+                balanceAfter,
+                reason: trimmedReason,
+                referenceNumber: trimmedRef,
+                adjustmentDate: effectiveDate.toISOString(),
+                notes: trimmedNotes,
+                reversalOfEntryId: input.reversalOfEntryId || null,
+              },
+              ipAddress: input.ipAddress || null,
+              userAgent: input.userAgent || null,
+            },
+          ],
+          session ? { session } : {}
+        ).catch((auditErr) => {
+          // Do not swallow inside transaction; propagate only if transaction aborted
+          if (session) throw auditErr;
+        });
+
+        const creator = await UserModel.findById(userId)
+          .select('_id name')
+          .session(session || null)
+          .lean();
+
+        const payload = {
+          entry: {
+            ...entry.toJSON(),
+            amount,
+            balanceBefore,
+            balanceAfter,
+            reason: trimmedReason,
+            referenceNumber: trimmedRef,
+            adjustmentDate: effectiveDate.toISOString(),
+            createdByUser: creator ? { id: creator._id, name: creator.name } : null,
+          },
+          customer: {
+            id: updatedCustomer.id,
+            name: updatedCustomer.name,
+            currentBalance: balanceAfter,
+          },
+        };
+
+        if (idempotencyKey) {
+          const expiresAt = new Date();
+          expiresAt.setDate(expiresAt.getDate() + 1);
+          await IdempotencyKeyModel.create(
+            [
+              {
+                _id: uuidv4(),
+                shopId,
+                key: idempotencyKey,
+                endpoint,
+                requestPayloadHash: payloadHash,
+                responseStatusCode: 201,
+                responseBody: payload as any,
+                expiresAt,
+              },
+            ],
+            session ? { session } : {}
+          );
+        }
+
+        return { cached: false, payload };
+      });
+
+      return { data: responseData.payload, isCached: responseData.cached };
+    } catch (err: any) {
+      if (err?.code === 11000 && idempotencyKey) {
+        const existing = await IdempotencyKeyModel.findOne({ shopId, key: idempotencyKey }).lean();
+        if (existing) {
+          if (existing.endpoint !== endpoint || existing.requestPayloadHash !== payloadHash) {
+            throw new Error('Idempotency key has already been used for a different adjustment payload.');
+          }
+          return { data: existing.responseBody as any, isCached: true };
+        }
+      }
+      const isTransient =
+        err?.isRetryableConflict ||
+        err?.code === 112 ||
+        err?.hasErrorLabel?.('TransientTransactionError');
+      if (isTransient && attempt < MAX_RETRIES) {
+        continue;
+      }
+      if (isTransient) {
+        throw new Error('Concurrent ledger update conflict. Please refresh and try again.');
+      }
+      throw err;
+    }
+  }
+
+  throw new Error('Concurrent ledger update conflict. Please refresh and try again.');
 }
 
 export async function getKhataOverview(shopId: string) {
@@ -641,62 +947,104 @@ export async function getKhataOverview(shopId: string) {
   const [
     totalDebtorsAgg,
     todayPaymentsAgg,
+    todayCreditAgg,
     topDebtors,
     recentEntries,
+    onlineOrderDebtors,
   ] = await Promise.all([
-    prisma.customer.aggregate({
-      where: { shopId, currentBalance: { gt: 0 } },
-      _sum: { currentBalance: true },
-      _count: { id: true },
-    }),
-    prisma.payment.aggregate({
-      where: {
-        shopId,
-        customerId: { not: null },
-        createdAt: { gte: todayStart, lte: todayEnd },
+    CustomerModel.aggregate([
+      { $match: { shopId, currentBalance: { $gt: 0 } } },
+      { $group: { _id: null, totalBalance: { $sum: '$currentBalance' }, count: { $sum: 1 } } },
+    ]),
+    PaymentModel.aggregate([
+      {
+        $match: {
+          shopId,
+          customerId: { $ne: null },
+          createdAt: { $gte: todayStart, $lte: todayEnd },
+        },
       },
-      _sum: { amount: true },
-      _count: { id: true },
-    }),
-    prisma.customer.findMany({
-      where: { shopId, currentBalance: { gt: 0 } },
-      orderBy: { currentBalance: 'desc' },
-      take: 6,
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        currentBalance: true,
-        creditLimit: true,
-        updatedAt: true,
+      { $group: { _id: null, totalAmount: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]),
+    CustomerLedgerEntryModel.aggregate([
+      {
+        $match: {
+          shopId,
+          type: 'CREDIT_SALE',
+          createdAt: { $gte: todayStart, $lte: todayEnd },
+        },
       },
-    }),
-    prisma.customerLedgerEntry.findMany({
-      where: { shopId },
-      include: {
-        customer: { select: { id: true, name: true, phone: true } },
-        createdByUser: { select: { id: true, name: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 10,
-    }),
+      { $group: { _id: null, totalAmount: { $sum: '$amount' } } },
+    ]),
+    CustomerModel.find({ shopId, currentBalance: { $gt: 0 } })
+      .sort({ currentBalance: -1 })
+      .limit(100)
+      .select('_id name phone currentBalance pendingOrderAmount creditLimit notes updatedAt')
+      .lean(),
+    CustomerLedgerEntryModel.find({ shopId })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean(),
+    CustomerModel.find({ shopId, pendingOrderAmount: { $gt: 0 } })
+      .sort({ pendingOrderAmount: -1 })
+      .limit(25)
+      .select('_id name phone currentBalance pendingOrderAmount totalPurchases onlineOrdersCount updatedAt')
+      .lean(),
   ]);
 
+  const customerIds = recentEntries.map((e) => e.customerId).filter((id): id is string => Boolean(id));
+  const userIds = recentEntries.map((e) => e.createdByUserId).filter((id): id is string => Boolean(id));
+
+  const [customers, users] = await Promise.all([
+    CustomerModel.find({ _id: { $in: customerIds } })
+      .select('_id name phone')
+      .lean(),
+    UserModel.find({ _id: { $in: userIds } })
+      .select('_id name')
+      .lean(),
+  ]);
+
+  const customerMap = new Map((customers as any[]).map((c) => [c._id, { id: c._id, name: c.name, phone: c.phone }]));
+  const userMap = new Map((users as any[]).map((u) => [u._id, { id: u._id, name: u.name }]));
+  const onlinePendingTotal = roundPaise(
+    onlineOrderDebtors.reduce((sum, d) => sum + Number(d.pendingOrderAmount || 0), 0)
+  );
+
   return {
-    totalUdhaar: Number(totalDebtorsAgg._sum.currentBalance || 0),
-    totalDebtorsCount: totalDebtorsAgg._count.id || 0,
-    todayCollectionAmount: Number(todayPaymentsAgg._sum.amount || 0),
-    todayPaymentsCount: todayPaymentsAgg._count.id || 0,
+    totalUdhaar: totalDebtorsAgg[0] ? toNumber(totalDebtorsAgg[0].totalBalance) : 0,
+    totalDebtorsCount: totalDebtorsAgg[0] ? totalDebtorsAgg[0].count : 0,
+    onlinePendingTotal,
+    onlineDebtorsCount: onlineOrderDebtors.length,
+    todayCollectionAmount: todayPaymentsAgg[0] ? toNumber(todayPaymentsAgg[0].totalAmount) : 0,
+    todayCreditSales: todayCreditAgg[0] ? toNumber(todayCreditAgg[0].totalAmount) : 0,
+    todayPaymentsCount: todayPaymentsAgg[0] ? todayPaymentsAgg[0].count : 0,
     topDebtors: topDebtors.map((d) => ({
       ...d,
-      currentBalance: Number(d.currentBalance),
-      creditLimit: d.creditLimit ? Number(d.creditLimit) : null,
+      id: d._id,
+      currentBalance: toNumber(d.currentBalance),
+      pendingOrderAmount: roundPaise(Number(d.pendingOrderAmount || 0)),
+      creditLimit: d.creditLimit ? toNumber(d.creditLimit) : null,
+    })),
+    onlineOrderDebtors: onlineOrderDebtors.map((d) => ({
+      id: d._id,
+      name: d.name,
+      phone: d.phone,
+      currentBalance: toNumber(d.currentBalance),
+      pendingOrderAmount: roundPaise(Number(d.pendingOrderAmount || 0)),
+      totalPurchases: roundPaise(Number(d.totalPurchases || 0)),
+      onlineOrdersCount: Number(d.onlineOrdersCount || 0),
     })),
     recentEntries: recentEntries.map((e) => ({
       ...e,
-      amount: Number(e.amount),
-      balanceBefore: Number(e.balanceBefore),
-      balanceAfter: Number(e.balanceAfter),
+      id: e._id,
+      amount: toNumber(e.amount),
+      balanceBefore: toNumber(e.balanceBefore),
+      balanceAfter: toNumber(e.balanceAfter),
+      reason: e.reason || e.notes || null,
+      referenceNumber: e.referenceNumber || null,
+      adjustmentDate: e.adjustmentDate || null,
+      customer: customerMap.get(e.customerId) || null,
+      createdByUser: e.createdByUserId ? userMap.get(e.createdByUserId) || null : null,
     })),
   };
 }

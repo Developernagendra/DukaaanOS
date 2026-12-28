@@ -6,7 +6,12 @@ export interface User {
   name: string;
   email: string | null;
   phone: string | null;
+  isPhoneVerified?: boolean;
+  hasSecurityPin?: boolean;
+  authScope?: 'VERIFIED' | 'MOBILE_GUEST';
   isSuperAdmin: boolean;
+  accountType?: 'MERCHANT' | 'CUSTOMER' | 'ADMIN';
+  savedAddresses?: any[];
 }
 
 export interface Shop {
@@ -16,17 +21,32 @@ export interface Shop {
   phone: string;
   email?: string | null;
   address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  category?: string | null;
+  description?: string | null;
+  bannerUrl?: string | null;
+  logoUrl?: string | null;
   gstNumber?: string | null;
   currency: string;
   language: string;
   invoicePrefix: string;
+  nextInvoiceNumber?: number;
   lowStockAlertDefault: string | number;
   isSuspended: boolean;
+  isVerified?: boolean;
+  verificationStatus?: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+  supportsDelivery?: boolean;
+  supportsPickup?: boolean;
+  deliveryFee?: string | number;
+  minOrderAmount?: string | number;
+  isOpen?: boolean;
 }
 
 export interface ShopMembership {
   membershipId: string;
-  role: 'OWNER' | 'STAFF' | 'CASHIER' | 'MANAGER';
+  role: 'OWNER' | 'STAFF' | 'CASHIER' | 'MANAGER' | 'INVENTORY_STAFF' | 'REPORTS_VIEWER';
   shop: Shop;
 }
 
@@ -36,17 +56,30 @@ interface AuthContextType {
   activeShop: Shop | null;
   activeRole: string | null;
   isLoading: boolean;
-  login: (credentials: { identifier: string; password: string }) => Promise<void>;
+  login: (credentials: { identifier: string; password: string }) => Promise<{
+    user: User;
+    token: string;
+    shops: ShopMembership[];
+  }>;
   register: (data: {
     name: string;
     phone?: string;
     email?: string;
     password: string;
     shopName?: string;
+    shopCategory?: string;
+    shopAddress?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+    shopDescription?: string;
     language?: 'en' | 'hi';
-  }) => Promise<void>;
+    accountType?: 'MERCHANT' | 'CUSTOMER';
+    otpVerificationToken?: string;
+  }) => Promise<{ user: User; token: string; shop: Shop | null }>;
   logout: () => void;
   setActiveShopId: (shopId: string) => void;
+  setAuthSession: (data: { user: User; token: string; shops?: ShopMembership[] }) => void;
   refreshUser: () => Promise<void>;
 }
 
@@ -60,7 +93,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const fetchCurrentUser = async () => {
     const token = localStorage.getItem('dukaanos_token');
-    if (!token) {
+    const hasSession = localStorage.getItem('dukaanos_has_session') === '1';
+    if (!token && !hasSession) {
       setIsLoading(false);
       return;
     }
@@ -69,6 +103,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const data = await apiRequest<{ user: User; shops: ShopMembership[] }>('/auth/me');
       setUser(data.user);
       setShops(data.shops);
+      localStorage.setItem('dukaanos_has_session', '1');
 
       const savedShopId = localStorage.getItem('dukaanos_active_shop_id');
       const foundShop = data.shops.find((s) => s.shop.id === savedShopId) || data.shops[0];
@@ -76,9 +111,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveShop(foundShop.shop);
         localStorage.setItem('dukaanos_active_shop_id', foundShop.shop.id);
       }
-    } catch (err) {
+    } catch {
       localStorage.removeItem('dukaanos_token');
       localStorage.removeItem('dukaanos_active_shop_id');
+      localStorage.removeItem('dukaanos_has_session');
       setUser(null);
       setShops([]);
       setActiveShop(null);
@@ -89,6 +125,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     fetchCurrentUser();
+  }, []);
+
+  // Keep shop availability synced in real time across tabs/components
+  useEffect(() => {
+    const onShopStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ shopId: string; isOpen: boolean }>).detail;
+      if (!detail?.shopId || typeof detail.isOpen !== 'boolean') return;
+      setShops((prev) =>
+        prev.map((m) =>
+          m.shop.id === detail.shopId ? { ...m, shop: { ...m.shop, isOpen: detail.isOpen } } : m
+        )
+      );
+      setActiveShop((prev) =>
+        prev && prev.id === detail.shopId ? { ...prev, isOpen: detail.isOpen } : prev
+      );
+    };
+    window.addEventListener('dukaanos:shop-status-changed', onShopStatus);
+    return () => window.removeEventListener('dukaanos:shop-status-changed', onShopStatus);
   }, []);
 
   const login = async (credentials: { identifier: string; password: string }) => {
@@ -102,6 +156,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     localStorage.setItem('dukaanos_token', data.token);
+    localStorage.setItem('dukaanos_has_session', '1');
     setUser(data.user);
     setShops(data.shops);
 
@@ -109,7 +164,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const firstShop = data.shops[0].shop;
       setActiveShop(firstShop);
       localStorage.setItem('dukaanos_active_shop_id', firstShop.id);
+    } else {
+      setActiveShop(null);
+      localStorage.removeItem('dukaanos_active_shop_id');
     }
+
+    return data;
   };
 
   const register = async (inputData: {
@@ -118,7 +178,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email?: string;
     password: string;
     shopName?: string;
+    shopCategory?: string;
+    shopAddress?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+    shopDescription?: string;
     language?: 'en' | 'hi';
+    accountType?: 'MERCHANT' | 'CUSTOMER';
+    otpVerificationToken?: string;
   }) => {
     const data = await apiRequest<{
       user: User;
@@ -130,6 +198,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     localStorage.setItem('dukaanos_token', data.token);
+    localStorage.setItem('dukaanos_has_session', '1');
     setUser(data.user);
 
     if (data.shop) {
@@ -141,12 +210,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setShops([newMembership]);
       setActiveShop(data.shop);
       localStorage.setItem('dukaanos_active_shop_id', data.shop.id);
+    } else {
+      setShops([]);
+      setActiveShop(null);
+      localStorage.removeItem('dukaanos_active_shop_id');
     }
+
+    return data;
   };
 
   const logout = () => {
+    const isCustomer = user?.accountType === 'CUSTOMER';
+    const logoutEndpoint = isCustomer ? '/customer-auth/logout' : '/auth/logout';
+    // Clear server-side HttpOnly cookie best-effort
+    apiRequest(logoutEndpoint, { method: 'POST' }).catch(() => {});
+
+    // Clear all local session tokens & private customer cart before resetting state
+    // (triggers immediate Socket.IO disconnect in NotificationContext)
     localStorage.removeItem('dukaanos_token');
     localStorage.removeItem('dukaanos_active_shop_id');
+    localStorage.removeItem('dukaanos_has_session');
+    localStorage.removeItem('dukaanos_guest_cart');
     setUser(null);
     setShops([]);
     setActiveShop(null);
@@ -157,6 +241,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (memberItem) {
       setActiveShop(memberItem.shop);
       localStorage.setItem('dukaanos_active_shop_id', shopId);
+    }
+  };
+
+  const setAuthSession = (data: { user: User; token: string; shops?: ShopMembership[] }) => {
+    localStorage.setItem('dukaanos_token', data.token);
+    localStorage.setItem('dukaanos_has_session', '1');
+    setUser(data.user);
+    const nextShops = data.shops || [];
+    setShops(nextShops);
+    if (nextShops.length > 0) {
+      setActiveShop(nextShops[0].shop);
+      localStorage.setItem('dukaanos_active_shop_id', nextShops[0].shop.id);
+    } else {
+      setActiveShop(null);
+      localStorage.removeItem('dukaanos_active_shop_id');
     }
   };
 
@@ -175,6 +274,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         register,
         logout,
         setActiveShopId,
+        setAuthSession,
         refreshUser: fetchCurrentUser,
       }}
     >

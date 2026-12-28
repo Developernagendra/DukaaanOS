@@ -1,7 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../app.js';
-import { prisma } from '../config/prisma.js';
+import { setupTestDB, teardownTestDB } from './testHelper.js';
+import {
+  ProductModel,
+  SupplierModel,
+  SupplierLedgerEntryModel,
+  PurchaseModel,
+  StockMovementModel,
+} from '../models/index.js';
 
 describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', () => {
   let ownerAToken = '';
@@ -17,24 +24,7 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
   let purchaseAId = '';
 
   beforeAll(async () => {
-    // Clean test database tables
-    await prisma.expense.deleteMany();
-    await prisma.supplierPayment.deleteMany();
-    await prisma.supplierLedgerEntry.deleteMany();
-    await prisma.purchaseItem.deleteMany();
-    await prisma.purchase.deleteMany();
-    await prisma.supplier.deleteMany();
-    await prisma.customerLedgerEntry.deleteMany();
-    await prisma.payment.deleteMany();
-    await prisma.saleItem.deleteMany();
-    await prisma.sale.deleteMany();
-    await prisma.idempotencyKey.deleteMany();
-    await prisma.stockMovement.deleteMany();
-    await prisma.product.deleteMany();
-    await prisma.customer.deleteMany();
-    await prisma.shopMember.deleteMany();
-    await prisma.shop.deleteMany();
-    await prisma.user.deleteMany();
+    await setupTestDB();
 
     // 1. Register Owner A with Shop A
     const resA = await request(app)
@@ -119,7 +109,7 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    await teardownTestDB();
   });
 
   describe('1. Supplier Management & Cross-Tenant Security', () => {
@@ -146,8 +136,9 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
       supplierAId = res.body.data.id;
 
       // Verify opening balance ledger entry was created
-      const ledger = await prisma.supplierLedgerEntry.findFirst({
-        where: { shopId: shopAId, supplierId: supplierAId },
+      const ledger = await SupplierLedgerEntryModel.findOne({
+        shopId: shopAId,
+        supplierId: supplierAId,
       });
       expect(ledger).toBeTruthy();
       expect(Number(ledger?.amount)).toBe(5000.0);
@@ -203,10 +194,10 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
   describe('2. Purchase Creation & Decimal-Safe Inventory Integration', () => {
     it('POST /api/v1/purchases should record a multi-item purchase and increase product stocks atomically', async () => {
       const stock1Before = Number(
-        (await prisma.product.findUniqueOrThrow({ where: { id: productA1Id } })).currentStock
+        (await ProductModel.findById(productA1Id))?.currentStock
       ); // 10
       const stock2Before = Number(
-        (await prisma.product.findUniqueOrThrow({ where: { id: productA2Id } })).currentStock
+        (await ProductModel.findById(productA2Id))?.currentStock
       ); // 15
 
       const res = await request(app)
@@ -262,33 +253,31 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
 
       // 1. Verify stock increased exactly once
       const stock1After = Number(
-        (await prisma.product.findUniqueOrThrow({ where: { id: productA1Id } })).currentStock
+        (await ProductModel.findById(productA1Id))?.currentStock
       );
       const stock2After = Number(
-        (await prisma.product.findUniqueOrThrow({ where: { id: productA2Id } })).currentStock
+        (await ProductModel.findById(productA2Id))?.currentStock
       );
       expect(stock1After).toBe(stock1Before + 20); // 30
       expect(stock2After).toBe(stock2Before + 10); // 25
 
       // 2. Verify latest purchase replacement cost policy updated
-      const prod1 = await prisma.product.findUniqueOrThrow({ where: { id: productA1Id } });
-      const prod2 = await prisma.product.findUniqueOrThrow({ where: { id: productA2Id } });
-      expect(Number(prod1.purchaseCost)).toBe(125.0);
-      expect(Number(prod2.purchaseCost)).toBe(205.0);
+      const prod1 = await ProductModel.findById(productA1Id);
+      const prod2 = await ProductModel.findById(productA2Id);
+      expect(Number(prod1?.purchaseCost)).toBe(125.0);
+      expect(Number(prod2?.purchaseCost)).toBe(205.0);
 
       // 3. Verify StockMovement audit records created
-      const movements = await prisma.stockMovement.findMany({
-        where: { purchaseId: purchaseAId },
+      const movements = await StockMovementModel.find({
+        purchaseId: purchaseAId,
       });
       expect(movements.length).toBe(2);
       expect(movements.every((m) => m.type === 'PURCHASE_IN')).toBe(true);
 
       // 4. Verify supplier payable balance increased by dueAmount
       // Initial opening balance was 5000. + 2522.50 = 7522.50
-      const updatedSupplier = await prisma.supplier.findUniqueOrThrow({
-        where: { id: supplierAId },
-      });
-      expect(Number(updatedSupplier.currentBalance)).toBe(7522.5);
+      const updatedSupplier = await SupplierModel.findById(supplierAId);
+      expect(Number(updatedSupplier?.currentBalance)).toBe(7522.5);
     });
 
     it('POST /api/v1/purchases with inline product creation should create product and initialize stock', async () => {
@@ -317,8 +306,9 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
         });
 
       expect(res.status).toBe(201);
-      const newProduct = await prisma.product.findFirst({
-        where: { shopId: shopAId, sku: 'SALT-TATA-1KG' },
+      const newProduct = await ProductModel.findOne({
+        shopId: shopAId,
+        sku: 'SALT-TATA-1KG',
       });
       expect(newProduct).toBeTruthy();
       expect(Number(newProduct?.currentStock)).toBe(50);
@@ -388,10 +378,8 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
 
   describe('3. Supplier Payments, Ledger & Overpayment Guards', () => {
     it('POST /api/v1/suppliers/:id/payments should record payment and reduce payable balance', async () => {
-      const supplierBefore = await prisma.supplier.findUniqueOrThrow({
-        where: { id: supplierAId },
-      });
-      const balanceBefore = Number(supplierBefore.currentBalance);
+      const supplierBefore = await SupplierModel.findById(supplierAId);
+      const balanceBefore = Number(supplierBefore?.currentBalance);
 
       const res = await request(app)
         .post(`/api/v1/suppliers/${supplierAId}/payments`)
@@ -408,24 +396,18 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);
 
-      const supplierAfter = await prisma.supplier.findUniqueOrThrow({
-        where: { id: supplierAId },
-      });
-      expect(Number(supplierAfter.currentBalance)).toBe(balanceBefore - 2522.5);
+      const supplierAfter = await SupplierModel.findById(supplierAId);
+      expect(Number(supplierAfter?.currentBalance)).toBe(balanceBefore - 2522.5);
 
       // Verify the linked purchase is now fully paid
-      const purchaseAfter = await prisma.purchase.findUniqueOrThrow({
-        where: { id: purchaseAId },
-      });
-      expect(Number(purchaseAfter.dueAmount)).toBe(0);
-      expect(purchaseAfter.paymentStatus).toBe('PAID');
+      const purchaseAfter = await PurchaseModel.findById(purchaseAId);
+      expect(Number(purchaseAfter?.dueAmount)).toBe(0);
+      expect(purchaseAfter?.paymentStatus).toBe('PAID');
     });
 
     it('Overpayment guard should reject payment amount exceeding current payable balance', async () => {
-      const supplier = await prisma.supplier.findUniqueOrThrow({
-        where: { id: supplierAId },
-      });
-      const currentBalance = Number(supplier.currentBalance); // 5000 opening balance remains
+      const supplier = await SupplierModel.findById(supplierAId);
+      const currentBalance = Number(supplier?.currentBalance); // 5000 opening balance remains
 
       const res = await request(app)
         .post(`/api/v1/suppliers/${supplierAId}/payments`)
@@ -475,10 +457,10 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
 
       const cancelTargetPurchaseId = purchaseRes.body.data.purchase.id;
       const stockBeforeCancel = Number(
-        (await prisma.product.findUniqueOrThrow({ where: { id: productA1Id } })).currentStock
+        (await ProductModel.findById(productA1Id))?.currentStock
       );
       const supplierBalBefore = Number(
-        (await prisma.supplier.findUniqueOrThrow({ where: { id: supplierAId } })).currentBalance
+        (await SupplierModel.findById(supplierAId))?.currentBalance
       );
 
       // Cancel the purchase
@@ -495,13 +477,13 @@ describe('Phase 5: DukaanOS Suppliers, Purchases & Expenses Integration Tests', 
 
       // Check stock reversed
       const stockAfterCancel = Number(
-        (await prisma.product.findUniqueOrThrow({ where: { id: productA1Id } })).currentStock
+        (await ProductModel.findById(productA1Id))?.currentStock
       );
       expect(stockAfterCancel).toBe(stockBeforeCancel - 10);
 
       // Check supplier balance reversed
       const supplierBalAfter = Number(
-        (await prisma.supplier.findUniqueOrThrow({ where: { id: supplierAId } })).currentBalance
+        (await SupplierModel.findById(supplierAId))?.currentBalance
       );
       expect(supplierBalAfter).toBe(supplierBalBefore - 1250.0);
     });

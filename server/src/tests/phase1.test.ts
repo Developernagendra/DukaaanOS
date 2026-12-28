@@ -1,21 +1,15 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../app.js';
-import { prisma } from '../config/prisma.js';
+import { setupTestDB, teardownTestDB } from './testHelper.js';
 
 describe('Phase 1: DukaanOS Authentication & Tenant Isolation Integration Tests', () => {
   beforeAll(async () => {
-    // Ensure database clean state for test fixtures
-    await prisma.auditLog.deleteMany();
-    await prisma.subscription.deleteMany();
-    await prisma.productCategory.deleteMany();
-    await prisma.shopMember.deleteMany();
-    await prisma.shop.deleteMany();
-    await prisma.user.deleteMany();
+    await setupTestDB();
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    await teardownTestDB();
   });
 
   it('GET /api/v1/health should report server operational and database connected', async () => {

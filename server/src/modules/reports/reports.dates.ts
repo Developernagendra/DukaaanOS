@@ -18,12 +18,11 @@ export interface DateRangeResult {
 const DEFAULT_TZ_OFFSET_MIN = 330;
 
 /**
- * Returns a Date object shifted into the target timezone's local representation.
+ * Returns a Date object whose UTC fields represent the current wall-clock time in the target timezone.
+ * Note: Date.now() is already UTC epoch ms; do NOT add getTimezoneOffset() here.
  */
 function getNowInTz(offsetMin = DEFAULT_TZ_OFFSET_MIN): Date {
-  const now = new Date();
-  const utc = now.getTime() + now.getTimezoneOffset() * 60000;
-  return new Date(utc + offsetMin * 60000);
+  return new Date(Date.now() + offsetMin * 60000);
 }
 
 /**
@@ -115,6 +114,16 @@ export function parseReportDateRange(
       compStartDate = toUtcBoundary(curY, curM - 2, 1, 0, 0, 0, 0, offsetMin);
       const daysInPrevPrev = new Date(Date.UTC(curY, curM - 1, 0)).getUTCDate();
       compEndDate = toUtcBoundary(curY, curM - 2, daysInPrevPrev, 23, 59, 59, 999, offsetMin);
+      break;
+    }
+    case 'thisyear':
+    case 'yearly': {
+      label = 'This Year';
+      comparisonLabel = 'Last Year';
+      startDate = toUtcBoundary(curY, 0, 1, 0, 0, 0, 0, offsetMin);
+      endDate = toUtcBoundary(curY, curM, curD, 23, 59, 59, 999, offsetMin);
+      compStartDate = toUtcBoundary(curY - 1, 0, 1, 0, 0, 0, 0, offsetMin);
+      compEndDate = toUtcBoundary(curY - 1, curM, curD, 23, 59, 59, 999, offsetMin);
       break;
     }
     case 'custom': {

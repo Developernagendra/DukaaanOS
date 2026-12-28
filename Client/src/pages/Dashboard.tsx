@@ -1,24 +1,37 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   IndianRupee,
   Receipt,
   BookOpen,
   AlertTriangle,
-  Sparkles,
   TrendingUp,
   TrendingDown,
   Calendar,
   Wallet,
-  Truck,
   ArrowRight,
   BarChart3,
+  RefreshCw,
+  Package,
+  Plus,
+  Users,
+  Layers,
+  Search,
+  Eye,
+  ShoppingBag,
+  Sparkles,
   CheckCircle2,
   CreditCard,
+  ShoppingCart,
+  ArrowDownLeft,
+  Truck,
 } from 'lucide-react';
 import {
   AreaChart,
   Area,
+  BarChart,
+  Bar,
+  Legend,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -27,7 +40,11 @@ import {
 } from 'recharts';
 import { useAuth } from '../context/AuthContext.js';
 import { useLanguage } from '../context/LanguageContext.js';
+import { useNotifications } from '../context/NotificationContext.js';
 import { apiRequest } from '../services/api.js';
+import { Badge, Button, StatCardSkeleton } from '../components/ui/index.js';
+import { formatCurrency, formatShortDate } from '../utils/format.js';
+import { resolveMediaUrl } from '../utils/imageUtils.js';
 
 interface DashboardData {
   period: {
@@ -39,17 +56,28 @@ interface DashboardData {
     daysInPeriod: number;
   };
   summary: {
+    todaySales?: number;
+    todayOrdersCount?: number;
+    monthlySales?: number;
     completedSales: number;
     completedSalesCount: number;
     cancelledSalesCount: number;
     cancelledSalesAmount: number;
     receivedAmount: number;
+    totalPurchases?: number;
+    purchasesCount?: number;
     totalExpenses: number;
     estimatedCOGS: number;
     netSalesExTax: number;
     estimatedGrossProfit: number;
     estimatedGrossMarginPercent: number;
     estimatedOperatingResult: number;
+    totalProductsCount?: number;
+    totalCustomersCount?: number;
+    activeCustomersCount?: number;
+    totalInventoryValue?: number;
+    pendingOrdersCount?: number;
+    pendingPaymentsAmount?: number;
     customerOutstandingCredit: number;
     supplierOutstandingPayables: number;
     lowStockCount: number;
@@ -63,7 +91,9 @@ interface DashboardData {
     salesGrowthPercent: number | null;
     billsGrowthPercent: number | null;
   };
-  salesTrend: Array<{ date: string; sales: number; bills: number }>;
+  salesTrend: Array<{ date: string; sales: number; expenses?: number; purchases?: number; bills: number }>;
+  orderStatusBreakdown?: Array<{ status: string; count: number }>;
+  topCustomers?: Array<{ id: string; name: string; phone: string | null; totalSpent: number; billsCount: number }>;
   paymentMethods: Array<{ method: string; amount: number; count: number; percentage: number }>;
   recentSales: Array<{
     id: string;
@@ -75,18 +105,6 @@ interface DashboardData {
     paymentStatus: string;
     status: string;
     createdAt: string;
-  }>;
-  recentPurchases: Array<{
-    id: string;
-    invoiceNumber: string;
-    supplierInvoiceNumber: string | null;
-    supplierName: string;
-    totalAmount: number;
-    paidAmount: number;
-    dueAmount: number;
-    paymentStatus: string;
-    status: string;
-    purchaseDate: string;
   }>;
   recentExpenses: Array<{
     id: string;
@@ -100,18 +118,37 @@ interface DashboardData {
   topCreditors: Array<{ id: string; name: string; phone: string | null; balance: number }>;
 }
 
+interface LowStockProduct {
+  id: string;
+  name: string;
+  unit: string;
+  currentStock: number;
+  lowStockThreshold: number;
+  imageUrl?: string | null;
+  stockStatus: 'in_stock' | 'low_stock' | 'out_of_stock';
+}
+
+interface TopProductMetric {
+  id?: string;
+  name: string;
+  quantitySold?: number;
+  revenue?: number;
+}
+
 const PAYMENT_COLORS: Record<string, string> = {
-  CASH: '#10b981', // emerald-500
-  UPI: '#3b82f6', // blue-500
-  CREDIT: '#f59e0b', // amber-500
-  CARD: '#8b5cf6', // purple-500
-  BANK_TRANSFER: '#06b6d4', // cyan-500
-  SPLIT: '#ec4899', // pink-500
+  CASH: '#059669',
+  UPI: '#0F766E',
+  CREDIT: '#D97706',
+  CARD: '#0284C7',
+  BANK_TRANSFER: '#0D9488',
+  SPLIT: '#64748B',
 };
 
 export const Dashboard: React.FC = () => {
   const { activeShop, user, activeRole } = useAuth();
-  const { t, language } = useLanguage();
+  const { language, t } = useLanguage();
+  const { notifications, connected } = useNotifications();
+  const lastSeenNotifRef = useRef<string | null>(null);
   const navigate = useNavigate();
 
   const [period, setPeriod] = useState<string>('today');
@@ -120,833 +157,987 @@ export const Dashboard: React.FC = () => {
   const [isCustomOpen, setIsCustomOpen] = useState(false);
 
   const [data, setData] = useState<DashboardData | null>(null);
+  const [lowStockItems, setLowStockItems] = useState<LowStockProduct[]>([]);
+  const [topProducts, setTopProducts] = useState<TopProductMetric[]>([]);
+  const [totalCustomers, setTotalCustomers] = useState<number>(0);
+
+  const [txSearch, setTxSearch] = useState('');
+  const [txStatusFilter, setTxStatusFilter] = useState<'ALL' | 'PAID' | 'PARTIAL' | 'UNPAID' | 'CANCELLED'>('ALL');
+
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (manualRefresh = false, overridePeriod?: string) => {
     if (!activeShop) return;
-    setIsLoading(true);
+    const effectivePeriod = overridePeriod || period;
+    if (manualRefresh) setIsRefreshing(true);
+    else setIsLoading(true);
     setError(null);
+
     try {
-      let query = `?period=${period}`;
-      if (period === 'custom' && customStart && customEnd) {
+      let query = `?period=${effectivePeriod}`;
+      if (effectivePeriod === 'custom' && customStart && customEnd) {
         query += `&startDate=${customStart}&endDate=${customEnd}`;
       }
-      const res = await apiRequest<DashboardData>(`/reports/dashboard${query}`);
-      setData(res);
+
+      const [dashRes, lowStockRes, prodReportRes, custRes] = await Promise.all([
+        apiRequest<DashboardData>(`/reports/dashboard${query}`),
+        apiRequest<{ items?: LowStockProduct[] }>('/products?status=low_stock&limit=6').catch(() => ({ items: [] })),
+        apiRequest<{ topProducts?: TopProductMetric[]; items?: TopProductMetric[] }>(`/reports/products${query}`).catch(() => ({})),
+        apiRequest<{ pagination?: { total?: number }; customers?: any[] }>('/customers?limit=1').catch(() => ({})),
+      ]);
+
+      setData(dashRes);
+      setLowStockItems(Array.isArray(lowStockRes?.items) ? lowStockRes.items : []);
+      const bestSellers = Array.isArray((prodReportRes as any)?.topProducts)
+        ? (prodReportRes as any).topProducts
+        : Array.isArray((prodReportRes as any)?.items)
+        ? (prodReportRes as any).items.slice(0, 5)
+        : [];
+      setTopProducts(bestSellers.slice(0, 5));
+      setTotalCustomers(
+        typeof (custRes as any)?.pagination?.total === 'number'
+          ? (custRes as any).pagination.total
+          : Array.isArray((custRes as any)?.customers)
+          ? (custRes as any).customers.length
+          : 0
+      );
     } catch (err: any) {
-      console.error('Failed to load dashboard data', err);
-      setError(err.message || 'Failed to load dashboard metrics');
+      setError(err?.message || 'Unable to load shop dashboard metrics. Please check your connection and retry.');
     } finally {
       setIsLoading(false);
+      setIsRefreshing(false);
     }
   };
 
   useEffect(() => {
-    fetchDashboardData();
-  }, [activeShop, period]);
+    if (activeRole === 'CASHIER') {
+      navigate('/pos', { replace: true });
+      return;
+    }
+    if (period !== 'custom') {
+      fetchDashboardData(false, period);
+    }
+  }, [activeShop?.id, period, activeRole]);
 
-  const handlePeriodChange = (newPeriod: string) => {
-    if (newPeriod === 'custom') {
-      setIsCustomOpen(true);
+  // Real-time auto-refresh when relevant shop events arrive over Socket.IO
+  useEffect(() => {
+    const latest = notifications[0];
+    if (!latest || latest.id === lastSeenNotifRef.current) return;
+    lastSeenNotifRef.current = latest.id;
+    if (
+      activeRole !== 'CASHIER' &&
+      ['ORDER', 'PAYMENT', 'PRODUCT', 'STOCK', 'REVIEW', 'REFUND'].includes(latest.type)
+    ) {
+      fetchDashboardData(true, period);
+    }
+  }, [notifications, activeRole, period]);
+
+  // Gentle polling fallback ONLY when Socket.IO is disconnected
+  useEffect(() => {
+    if (connected || activeRole === 'CASHIER' || period === 'custom' || !activeShop?.id) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchDashboardData(true, period);
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [connected, activeRole, period, activeShop?.id]);
+
+  const filteredRecentSales = useMemo(() => {
+    const list = data?.recentSales || [];
+    const q = txSearch.trim().toLowerCase();
+    return list.filter((s) => {
+      const matchesStatus =
+        txStatusFilter === 'ALL'
+          ? true
+          : txStatusFilter === 'CANCELLED'
+          ? s.status === 'CANCELLED'
+          : s.paymentStatus === txStatusFilter;
+      const matchesQuery =
+        !q ||
+        s.invoiceNumber.toLowerCase().includes(q) ||
+        (s.customerName || '').toLowerCase().includes(q) ||
+        (s.paymentMethod || '').toLowerCase().includes(q);
+      return matchesStatus && matchesQuery;
+    });
+  }, [data?.recentSales, txSearch, txStatusFilter]);
+
+  const averageOrderValue =
+    data && data.summary.completedSalesCount > 0
+      ? data.summary.completedSales / data.summary.completedSalesCount
+      : 0;
+
+  const todayDisplayDate = new Date().toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const shopkeeperFirstName = (user?.name || 'Shopkeeper').split(' ')[0];
+
+  const handlePeriodClick = (id: string) => {
+    if (id === 'custom') {
+      setIsCustomOpen((v) => !v);
     } else {
       setIsCustomOpen(false);
-      setPeriod(newPeriod);
+      setPeriod(id);
     }
   };
 
   const applyCustomRange = () => {
-    if (customStart && customEnd) {
-      setPeriod('custom');
-      setIsCustomOpen(false);
-      fetchDashboardData();
-    }
-  };
-
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(val || 0);
-  };
-
-  const formatTime = (isoString: string) => {
-    try {
-      const d = new Date(isoString);
-      return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return '';
-    }
-  };
-
-  const formatDate = (isoString: string) => {
-    try {
-      const d = new Date(isoString);
-      return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-    } catch {
-      return '';
-    }
+    if (!customStart || !customEnd) return;
+    setPeriod('custom');
+    setIsCustomOpen(false);
+    fetchDashboardData(false, 'custom');
   };
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Welcome & Top Shop Header */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-900/95 to-blue-950/40 border border-slate-800 rounded-2xl p-6 relative overflow-hidden shadow-xl">
-        <div className="absolute top-0 right-0 w-96 h-full bg-blue-500/5 rounded-full blur-3xl pointer-events-none" />
+    <div className="space-y-6 pb-10">
+      {/* 1. WELCOME HEADER */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#064E3B] via-[#059669] to-[#0F766E] text-white p-5 sm:p-7 shadow-[0_14px_36px_-14px_rgba(6,78,59,0.45)]">
+        <div className="pointer-events-none absolute -right-12 -top-12 w-56 h-56 rounded-full bg-[#D1FAE5]/15 blur-2xl" />
+        <div className="pointer-events-none absolute left-1/3 -bottom-16 w-48 h-48 rounded-full bg-teal-300/15 blur-2xl" />
 
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="flex items-center space-x-3">
-              <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-                {activeShop?.name || 'My Dukaan'}
-              </h1>
-              <span className="px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-400 text-xs font-bold border border-blue-500/30 flex items-center space-x-1">
-                <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" />
-                <span>Verified Dukaan</span>
-              </span>
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-[#D1FAE5] text-[11px] font-bold">
+              <Calendar className="w-3.5 h-3.5" />
+              <span>{todayDisplayDate}</span>
             </div>
-            <p className="text-xs sm:text-sm text-slate-400 mt-1">
-              {activeShop?.address || 'Active Local Kirana'} • {user?.name} ({activeRole})
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              {t('dashboard.welcome')}, {shopkeeperFirstName} 👋
+            </h1>
+            <p className="text-sm text-emerald-50/90">
+              {t('dashboard.overviewSubtitle')}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={() => navigate('/pos')}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl flex items-center space-x-1.5 shadow-lg shadow-emerald-900/30 transition-all hover:scale-[1.02] active:scale-95"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#064E3B] hover:bg-[#D1FAE5] text-xs sm:text-sm font-extrabold shadow-sm transition-colors"
             >
               <Receipt className="w-4 h-4" />
-              <span>{language === 'hi' ? 'नया बिल बनाएं (POS)' : 'New POS Bill'}</span>
+              <span>{t('dashboard.newBilling')}</span>
             </button>
             <button
-              onClick={() => navigate('/purchases')}
-              className="bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs px-3.5 py-2.5 rounded-xl flex items-center space-x-1.5 shadow-md shadow-blue-900/30 transition-all hover:scale-[1.02]"
+              type="button"
+              onClick={() => navigate('/products')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs sm:text-sm font-bold transition-colors"
             >
-              <Truck className="w-4 h-4" />
-              <span>{language === 'hi' ? 'खरीदारी (Stock In)' : 'New Purchase'}</span>
-            </button>
-            <button
-              onClick={() => navigate('/reports')}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs px-3.5 py-2.5 rounded-xl border border-slate-700 flex items-center space-x-1.5 transition-colors"
-            >
-              <BarChart3 className="w-4 h-4 text-blue-400" />
-              <span>{language === 'hi' ? 'विस्तृत रिपोर्ट' : 'Detailed Reports'}</span>
+              <Plus className="w-4 h-4" />
+              <span>{language === 'hi' ? 'नया प्रोडक्ट जोड़ें' : 'Add Product'}</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Date Range Selector Bar */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 flex flex-col md:flex-row items-center justify-between gap-3 shadow-md backdrop-blur">
-        <div className="flex items-center space-x-2 text-xs text-slate-400 font-medium w-full md:w-auto">
-          <Calendar className="w-4 h-4 text-blue-400" />
-          <span>{language === 'hi' ? 'समय अवधि चुनें:' : 'Period:'}</span>
-          <span className="font-semibold text-slate-200">
-            {data?.period?.label || 'Today'}
+      {/* 2. DATE RANGE SELECTOR BAR */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 font-medium">
+          <Calendar className="w-4 h-4 text-[#059669]" />
+          <span>{language === 'hi' ? 'अवधि:' : 'Period:'}</span>
+          <span className="font-bold text-[#1E293B] dark:text-white">{data?.period?.label || 'Today'}</span>
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+              connected
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+            }`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+            {connected ? 'LIVE' : 'SYNCING'}
           </span>
           {data?.period?.comparisonLabel && (
-            <span className="text-[11px] text-slate-400 border-l border-slate-700 pl-2">
-              (vs {data.period.comparisonLabel})
+            <span className="hidden sm:inline text-[11px] text-slate-400">
+              • vs {data.period.comparisonLabel}
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto justify-start md:justify-end">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => fetchDashboardData(true)}
+            disabled={isRefreshing}
+            title="Refresh dashboard"
+            aria-label="Refresh dashboard"
+            className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#059669] hover:border-emerald-300 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#059669]' : ''}`} />
+          </button>
+
           {[
-            { id: 'today', label: t('periodToday') },
-            { id: 'yesterday', label: t('periodYesterday') },
-            { id: 'last7days', label: t('periodLast7Days') },
-            { id: 'thisMonth', label: t('periodThisMonth') },
-            { id: 'lastMonth', label: t('periodLastMonth') },
-            { id: 'custom', label: t('periodCustom') },
-          ].map((item) => (
+            { id: 'today', label: language === 'hi' ? 'आज' : 'Today' },
+            { id: 'yesterday', label: language === 'hi' ? 'कल' : 'Yesterday' },
+            { id: 'last7days', label: language === 'hi' ? '7 दिन' : 'Weekly' },
+            { id: 'thisMonth', label: language === 'hi' ? 'इस महीने' : 'Monthly' },
+            { id: 'thisYear', label: language === 'hi' ? 'इस वर्ष' : 'Yearly' },
+            { id: 'custom', label: language === 'hi' ? 'कस्टम' : 'Custom' },
+          ].map((p) => (
             <button
-              key={item.id}
-              onClick={() => handlePeriodChange(item.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                period === item.id
-                  ? 'bg-blue-600 text-white font-semibold shadow-md shadow-blue-900/40'
-                  : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-white'
+              key={p.id}
+              type="button"
+              onClick={() => handlePeriodClick(p.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                period === p.id
+                  ? 'bg-[#059669] text-white shadow-xs'
+                  : 'bg-[#F8FAFC] dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-[#D1FAE5]/60 hover:text-[#064E3B]'
               }`}
             >
-              {item.label}
+              {p.label}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Custom Date Range Modal Drawer */}
       {isCustomOpen && (
-        <div className="bg-slate-800/90 border border-blue-500/30 rounded-xl p-4 flex flex-wrap items-center gap-4 animate-in fade-in duration-200">
-          <div className="flex items-center space-x-2">
-            <label className="text-xs text-slate-300">From:</label>
+        <div className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-800 rounded-2xl p-4 flex flex-wrap items-end gap-3 shadow-sm">
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">Start Date</label>
             <input
               type="date"
               value={customStart}
               onChange={(e) => setCustomStart(e.target.value)}
-              className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+              className="saas-input text-xs py-1.5"
             />
           </div>
-          <div className="flex items-center space-x-2">
-            <label className="text-xs text-slate-300">To:</label>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">End Date</label>
             <input
               type="date"
               value={customEnd}
               onChange={(e) => setCustomEnd(e.target.value)}
-              className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+              className="saas-input text-xs py-1.5"
             />
           </div>
-          <button
-            onClick={applyCustomRange}
-            disabled={!customStart || !customEnd}
-            className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors"
-          >
-            {language === 'hi' ? 'लागू करें' : 'Apply Range'}
-          </button>
-          <button
-            onClick={() => setIsCustomOpen(false)}
-            className="text-xs text-slate-400 hover:text-white ml-auto"
-          >
-            {language === 'hi' ? 'रद्द करें' : 'Cancel'}
-          </button>
+          <Button variant="primary" size="sm" onClick={applyCustomRange}>
+            Apply Range
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => setIsCustomOpen(false)}>
+            Cancel
+          </Button>
         </div>
       )}
 
-      {isLoading ? (
-        <div className="py-24 flex flex-col items-center justify-center space-y-3">
-          <div className="w-10 h-10 border-4 border-blue-500/20 border-t-blue-500 rounded-full animate-spin" />
-          <p className="text-xs text-slate-400 font-medium">
-            {language === 'hi' ? 'खाते व रिपोर्ट गणना हो रही है...' : 'Calculating reports & ledger reconciliation...'}
-          </p>
-        </div>
-      ) : error ? (
-        <div className="p-6 bg-rose-950/30 border border-rose-800/40 rounded-xl text-center space-y-2">
-          <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
-          <p className="text-sm font-semibold text-rose-300">{error}</p>
-          <button
-            onClick={fetchDashboardData}
-            className="text-xs bg-rose-900/60 hover:bg-rose-900 text-rose-200 px-3 py-1.5 rounded-lg transition-colors"
-          >
+      {/* 3. ERROR STATE */}
+      {error && !isLoading && (
+        <div className="bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-rose-600 mt-0.5 shrink-0" />
+            <div>
+              <h3 className="text-sm font-bold text-rose-800 dark:text-rose-200">
+                Could not load dashboard metrics
+              </h3>
+              <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">{error}</p>
+            </div>
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => fetchDashboardData(true)}>
             Retry
-          </button>
+          </Button>
         </div>
-      ) : (
+      )}
+
+      {/* 4. LOADING SKELETON */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <StatCardSkeleton key={i} />
+          ))}
+        </div>
+      ) : data ? (
         <>
-          {/* Main Financial KPI Grid (8 Cards) */}
+          {/* 5. FOUR BUSINESS SUMMARY KPI CARDS */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. Completed Sales */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-sm hover:border-slate-700 transition-colors relative overflow-hidden group">
-              <div className="flex items-center justify-between text-slate-400 mb-2">
-                <span className="text-xs font-medium uppercase tracking-wider">
-                  {t('completedSalesLabel')}
-                </span>
-                <div className="p-2 rounded-xl bg-blue-500/10 text-blue-400">
-                  <IndianRupee className="w-4 h-4" />
+            {/* Today's Sales / Aaj Ki Bikri */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:border-emerald-300 transition-colors flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+                    {language === 'hi' ? 'आज की बिक्री' : 'Aaj Ki Bikri (Sales)'}
+                  </p>
+                  <p className="text-2xl font-extrabold text-[#1E293B] dark:text-white font-mono mt-1.5">
+                    {formatCurrency(data.summary.completedSales)}
+                  </p>
+                </div>
+                <div className="w-11 h-11 rounded-2xl bg-[#D1FAE5] dark:bg-emerald-950 text-[#059669] flex items-center justify-center shrink-0">
+                  <IndianRupee className="w-5 h-5" />
                 </div>
               </div>
-              <div className="text-2xl font-black text-white tracking-tight">
-                {formatCurrency(data?.summary.completedSales || 0)}
-              </div>
-              <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/60 text-xs">
-                <span className="text-slate-400">
-                  {data?.summary.completedSalesCount || 0} {t('completedBillsLabel')}
-                </span>
-                {data?.comparison?.salesGrowthPercent !== null && (
+              <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+                {data.comparison.salesGrowthPercent !== null ? (
                   <span
-                    className={`flex items-center font-bold space-x-0.5 ${
-                      (data?.comparison?.salesGrowthPercent || 0) >= 0
-                        ? 'text-emerald-400'
-                        : 'text-rose-400'
+                    className={`inline-flex items-center gap-1 font-bold ${
+                      data.comparison.salesGrowthPercent >= 0 ? 'text-[#059669]' : 'text-rose-600'
                     }`}
                   >
-                    {(data?.comparison?.salesGrowthPercent || 0) >= 0 ? (
+                    {data.comparison.salesGrowthPercent >= 0 ? (
                       <TrendingUp className="w-3.5 h-3.5" />
                     ) : (
                       <TrendingDown className="w-3.5 h-3.5" />
                     )}
-                    <span>
-                      {Math.abs(data?.comparison?.salesGrowthPercent || 0)}%
-                    </span>
+                    {Math.abs(data.comparison.salesGrowthPercent).toFixed(1)}% vs prev
+                  </span>
+                ) : (
+                  <span className="text-slate-400">
+                    {data.summary.receivedAmount > 0
+                      ? `Received: ${formatCurrency(data.summary.receivedAmount)}`
+                      : 'No prior period data'}
                   </span>
                 )}
+                <Link to="/sales" className="font-bold text-[#059669] hover:underline">
+                  View
+                </Link>
               </div>
             </div>
 
-            {/* 2. Amount Collected / Received */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-sm hover:border-slate-700 transition-colors">
-              <div className="flex items-center justify-between text-slate-400 mb-2">
-                <span className="text-xs font-medium uppercase tracking-wider">
-                  {t('amountReceivedLabel')}
-                </span>
-                <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400">
-                  <Wallet className="w-4 h-4" />
+            {/* Total Orders */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:border-teal-300 transition-colors flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+                    {language === 'hi' ? 'कुल ऑर्डर / बिल' : 'Total Orders'}
+                  </p>
+                  <p className="text-2xl font-extrabold text-[#1E293B] dark:text-white font-mono mt-1.5">
+                    {data.summary.completedSalesCount}
+                  </p>
+                </div>
+                <div className="w-11 h-11 rounded-2xl bg-teal-50 dark:bg-teal-950 text-[#0F766E] flex items-center justify-center shrink-0">
+                  <Receipt className="w-5 h-5" />
                 </div>
               </div>
-              <div className="text-2xl font-black text-emerald-400 tracking-tight">
-                {formatCurrency(data?.summary.receivedAmount || 0)}
-              </div>
-              <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/60 text-xs text-slate-400">
-                <span>Cash & UPI Collections</span>
-                <span className="text-emerald-400 font-semibold">Real Inflow</span>
+              <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500">
+                  {data.summary.completedSalesCount} Done
+                  {data.summary.cancelledSalesCount > 0 ? ` • ${data.summary.cancelledSalesCount} Cancelled` : ''}
+                </span>
+                <Link to="/shop/orders" className="font-bold text-[#0F766E] hover:underline">
+                  Orders
+                </Link>
               </div>
             </div>
 
-            {/* 3. Estimated Gross Profit */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-sm hover:border-slate-700 transition-colors">
-              <div className="flex items-center justify-between text-slate-400 mb-2">
-                <span className="text-xs font-medium uppercase tracking-wider">
-                  {t('estimatedGrossProfitLabel')}
-                </span>
-                <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400">
-                  <Sparkles className="w-4 h-4" />
+            {/* Total Udhaar */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:border-amber-300 transition-colors flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+                    {language === 'hi' ? 'कुल उधार (बाकी)' : 'Kul Udhaar (Due)'}
+                  </p>
+                  <p className="text-2xl font-extrabold text-[#1E293B] dark:text-white font-mono mt-1.5">
+                    {formatCurrency(data.summary.customerOutstandingCredit)}
+                  </p>
+                </div>
+                <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950 text-amber-600 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-5 h-5" />
                 </div>
               </div>
-              <div className="text-2xl font-black text-indigo-300 tracking-tight">
-                {formatCurrency(data?.summary.estimatedGrossProfit || 0)}
-              </div>
-              <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/60 text-xs">
-                <span className="text-slate-400">Margin:</span>
-                <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-bold text-[11px]">
-                  {data?.summary.estimatedGrossMarginPercent || 0}%
+              <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500">
+                  {data.topDebtors.length} pending customer(s)
                 </span>
+                <Link to="/khata" className="font-bold text-amber-700 dark:text-amber-400 hover:underline">
+                  View Khata
+                </Link>
               </div>
             </div>
 
-            {/* 4. Estimated Operating Result (Net) */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-sm hover:border-slate-700 transition-colors">
-              <div className="flex items-center justify-between text-slate-400 mb-2">
-                <span className="text-xs font-medium uppercase tracking-wider">
-                  {t('operatingResultLabel')}
-                </span>
-                <div className="p-2 rounded-xl bg-teal-500/10 text-teal-400">
-                  <TrendingUp className="w-4 h-4" />
+            {/* Low Stock Products */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:border-rose-300 transition-colors flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+                    {language === 'hi' ? 'कम स्टॉक सामान' : 'Kam Stock (Alerts)'}
+                  </p>
+                  <p className="text-2xl font-extrabold text-[#1E293B] dark:text-white font-mono mt-1.5">
+                    {data.summary.lowStockCount}
+                  </p>
+                </div>
+                <div className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950 text-rose-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
                 </div>
               </div>
-              <div
-                className={`text-2xl font-black tracking-tight ${
-                  (data?.summary.estimatedOperatingResult || 0) >= 0
-                    ? 'text-teal-400'
-                    : 'text-rose-400'
-                }`}
-              >
-                {formatCurrency(data?.summary.estimatedOperatingResult || 0)}
-              </div>
-              <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/60 text-xs text-slate-400">
-                <span>Expenses: {formatCurrency(data?.summary.totalExpenses || 0)}</span>
-                <span className="text-[11px] text-slate-400">Gross - Expenses</span>
-              </div>
-            </div>
-
-            {/* 5. Customer Udhaar Outstanding */}
-            <div
-              onClick={() => navigate('/khata')}
-              className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-sm hover:border-amber-600/40 cursor-pointer transition-all group"
-            >
-              <div className="flex items-center justify-between text-slate-400 mb-2">
-                <span className="text-xs font-medium uppercase tracking-wider group-hover:text-amber-400 transition-colors">
-                  {t('customerCreditLabel')}
+              <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className={data.summary.outOfStockCount > 0 ? 'text-rose-600 font-semibold' : 'text-slate-500'}>
+                  {data.summary.outOfStockCount > 0
+                    ? `${data.summary.outOfStockCount} out of stock`
+                    : 'All critical items stocked'}
                 </span>
-                <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400 group-hover:scale-110 transition-transform">
-                  <BookOpen className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="text-2xl font-black text-amber-400 tracking-tight">
-                {formatCurrency(data?.summary.customerOutstandingCredit || 0)}
-              </div>
-              <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/60 text-xs text-slate-400">
-                <span>Udhaar Khata</span>
-                <span className="flex items-center text-amber-400 group-hover:translate-x-0.5 transition-transform">
-                  <span>View</span>
-                  <ArrowRight className="w-3 h-3 ml-0.5" />
-                </span>
-              </div>
-            </div>
-
-            {/* 6. Supplier Payables */}
-            <div
-              onClick={() => navigate('/suppliers')}
-              className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-sm hover:border-blue-600/40 cursor-pointer transition-all group"
-            >
-              <div className="flex items-center justify-between text-slate-400 mb-2">
-                <span className="text-xs font-medium uppercase tracking-wider group-hover:text-blue-400 transition-colors">
-                  {t('supplierPayablesLabel')}
-                </span>
-                <div className="p-2 rounded-xl bg-blue-500/10 text-blue-400 group-hover:scale-110 transition-transform">
-                  <Truck className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="text-2xl font-black text-blue-400 tracking-tight">
-                {formatCurrency(data?.summary.supplierOutstandingPayables || 0)}
-              </div>
-              <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/60 text-xs text-slate-400">
-                <span>Wholesale Dues</span>
-                <span className="flex items-center text-blue-400 group-hover:translate-x-0.5 transition-transform">
-                  <span>Pay</span>
-                  <ArrowRight className="w-3 h-3 ml-0.5" />
-                </span>
-              </div>
-            </div>
-
-            {/* 7. Business Expenses */}
-            <div
-              onClick={() => navigate('/expenses')}
-              className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-sm hover:border-slate-700 cursor-pointer transition-all group"
-            >
-              <div className="flex items-center justify-between text-slate-400 mb-2">
-                <span className="text-xs font-medium uppercase tracking-wider group-hover:text-slate-200 transition-colors">
-                  {t('totalExpensesLabel')}
-                </span>
-                <div className="p-2 rounded-xl bg-rose-500/10 text-rose-400 group-hover:scale-110 transition-transform">
-                  <Wallet className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="text-2xl font-black text-white tracking-tight">
-                {formatCurrency(data?.summary.totalExpenses || 0)}
-              </div>
-              <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/60 text-xs text-slate-400">
-                <span>Recorded Expenses</span>
-                <span className="text-slate-400 group-hover:text-white">View</span>
-              </div>
-            </div>
-
-            {/* 8. Stock Alerts */}
-            <div
-              onClick={() => navigate('/inventory')}
-              className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-sm hover:border-amber-500/40 cursor-pointer transition-all group"
-            >
-              <div className="flex items-center justify-between text-slate-400 mb-2">
-                <span className="text-xs font-medium uppercase tracking-wider group-hover:text-amber-400 transition-colors">
-                  {t('lowStockAlertLabel')}
-                </span>
-                <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400 group-hover:scale-110 transition-transform">
-                  <AlertTriangle className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="flex items-baseline space-x-2">
-                <span className="text-2xl font-black text-amber-400 tracking-tight">
-                  {data?.summary.lowStockCount || 0}
-                </span>
-                <span className="text-xs text-slate-400">low</span>
-                <span className="text-slate-600">/</span>
-                <span className="text-2xl font-black text-rose-400 tracking-tight">
-                  {data?.summary.outOfStockCount || 0}
-                </span>
-                <span className="text-xs text-slate-400">empty</span>
-              </div>
-              <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/60 text-xs text-slate-400">
-                <span>Inventory Alert</span>
-                <span className="text-amber-400 font-semibold group-hover:translate-x-0.5 transition-transform flex items-center">
-                  Restock <ArrowRight className="w-3 h-3 ml-0.5" />
-                </span>
+                <Link to="/inventory" className="font-bold text-rose-600 hover:underline">
+                  Manage Stock
+                </Link>
               </div>
             </div>
           </div>
 
-          {/* Visual Charts Row */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Sales & Revenue Trend Chart (2 Columns) */}
-            <div className="lg:col-span-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
+          {/* 5B. REAL BUSINESS OPERATIONS SNAPSHOT (ALL MONGODB VALUES) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {[
+              {
+                label: language === 'hi' ? 'मासिक बिक्री' : 'Monthly Sales',
+                value: formatCurrency(data.summary.monthlySales ?? 0),
+                sub: `${language === 'hi' ? 'आज' : 'Today'}: ${formatCurrency(data.summary.todaySales ?? 0)}`,
+                to: '/sales',
+              },
+              {
+                label: language === 'hi' ? 'कुल खरीदारी' : 'Total Purchases',
+                value: formatCurrency(data.summary.totalPurchases ?? 0),
+                sub: `${data.summary.purchasesCount ?? 0} bills`,
+                to: '/purchases',
+              },
+              {
+                label: language === 'hi' ? 'कुल खर्चे' : 'Total Expenses',
+                value: formatCurrency(data.summary.totalExpenses ?? 0),
+                sub: `${language === 'hi' ? 'शुद्ध लाभ' : 'Est. Profit'}: ${formatCurrency(data.summary.estimatedOperatingResult)}`,
+                to: '/expenses',
+              },
+              {
+                label: language === 'hi' ? 'लंबित ऑनलाइन ऑर्डर' : 'Pending Orders',
+                value: String(data.summary.pendingOrdersCount ?? 0),
+                sub: `${language === 'hi' ? 'लंबित भुगतान' : 'Due'}: ${formatCurrency(data.summary.pendingPaymentsAmount ?? 0)}`,
+                to: '/shop/orders',
+              },
+              {
+                label: language === 'hi' ? 'स्टॉक मूल्य' : 'Inventory Value',
+                value: formatCurrency(data.summary.totalInventoryValue ?? 0),
+                sub: `${data.summary.totalProductsCount ?? 0} products • ${data.summary.activeCustomersCount ?? 0}/${data.summary.totalCustomersCount ?? totalCustomers} active`,
+                to: '/inventory',
+              },
+            ].map((tile) => (
+              <Link
+                key={tile.label}
+                to={tile.to}
+                className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-[#059669] rounded-2xl p-3.5 transition-colors block"
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block truncate">
+                  {tile.label}
+                </span>
+                <span className="text-base font-extrabold font-mono text-[#1E293B] dark:text-white mt-1 block truncate">
+                  {tile.value}
+                </span>
+                <span className="text-[10px] text-slate-400 mt-0.5 block truncate">{tile.sub}</span>
+              </Link>
+            ))}
+          </div>
+
+          {/* 6. QUICK ACTIONS GRID (9 CORE WORKFLOWS) */}
+          <div className="grid grid-cols-3 sm:grid-cols-3 lg:grid-cols-9 gap-2.5">
+            {[
+              { label: language === 'hi' ? 'नया बिल' : 'New Sale', to: '/pos', icon: Receipt, color: 'bg-[#D1FAE5] text-[#064E3B]' },
+              { label: language === 'hi' ? 'प्रोडक्ट' : 'Add Product', to: '/products', icon: Package, color: 'bg-teal-50 text-[#0F766E]' },
+              { label: language === 'hi' ? 'ग्राहक' : 'Add Customer', to: '/customers', icon: Users, color: 'bg-sky-50 text-sky-700' },
+              { label: language === 'hi' ? 'वसूली' : 'Receive Pay', to: '/khata', icon: ArrowDownLeft, color: 'bg-emerald-50 text-[#059669]' },
+              { label: language === 'hi' ? 'खरीदारी' : 'Add Purchase', to: '/purchases', icon: ShoppingCart, color: 'bg-indigo-50 text-indigo-700' },
+              { label: language === 'hi' ? 'खर्च' : 'Add Expense', to: '/expenses', icon: Wallet, color: 'bg-amber-50 text-amber-700' },
+              { label: language === 'hi' ? 'स्टॉक' : 'Adjust Stock', to: '/inventory', icon: Layers, color: 'bg-rose-50 text-rose-700' },
+              { label: language === 'hi' ? 'ऑर्डर' : 'View Orders', to: '/shop/orders', icon: Truck, color: 'bg-cyan-50 text-cyan-700' },
+              { label: language === 'hi' ? 'रिपोर्ट्स' : 'Reports', to: '/reports', icon: BarChart3, color: 'bg-slate-100 text-[#1E293B]' },
+            ].map((action) => {
+              const Icon = action.icon;
+              return (
+                <Link
+                  key={action.to}
+                  to={action.to}
+                  className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-[#059669] rounded-2xl p-2 sm:p-3 flex flex-col items-center justify-center text-center gap-1 sm:gap-1.5 shadow-2xs hover:shadow-sm transition-all group min-h-[76px]"
+                >
+                  <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl ${action.color} flex items-center justify-center group-hover:scale-105 transition-transform`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <span className="text-[10px] sm:text-[11px] font-bold text-[#1E293B] dark:text-slate-100 leading-tight">{action.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+
+          {/* 7. SALES ANALYTICS CHART & PAYMENT BREAKDOWN */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                    <BarChart3 className="w-4 h-4 text-blue-400" />
-                    <span>{t('salesTrendTitle')}</span>
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {language === 'hi' ? 'दैनिक बिक्री व बिलों की संख्या' : 'Daily completed sales revenue & bills'}
-                  </p>
+                  <h2 className="text-base font-extrabold text-[#1E293B] dark:text-white flex items-center gap-2">
+                    <BarChart3 className="w-4 h-4 text-[#059669]" />
+                    <span>{language === 'hi' ? 'बिक्री विश्लेषण (Sales Analytics)' : 'Sales Analytics'}</span>
+                  </h2>
+                  <p className="text-xs text-slate-500">Revenue trend for {data.period.label}</p>
                 </div>
-                <div className="text-right">
-                  <span className="text-xs text-slate-400">Period Total:</span>
-                  <span className="text-sm font-bold text-emerald-400 ml-1.5">
-                    {formatCurrency(data?.summary.completedSales || 0)}
-                  </span>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="px-3 py-1.5 rounded-xl bg-[#F8FAFC] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700">
+                    <span className="text-slate-500">Avg Order: </span>
+                    <span className="font-mono font-bold text-[#064E3B] dark:text-emerald-300">
+                      {formatCurrency(averageOrderValue)}
+                    </span>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-xl bg-[#D1FAE5]/60 dark:bg-emerald-950/60">
+                    <span className="text-[#064E3B] dark:text-emerald-200 font-bold">
+                      {data.summary.completedSalesCount} Bills
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {data?.salesTrend && data.salesTrend.length > 0 ? (
+              {data.salesTrend.length === 0 || data.salesTrend.every((d) => d.sales === 0) ? (
+                <div className="h-64 flex flex-col items-center justify-center text-center bg-[#F8FAFC] dark:bg-slate-800/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 p-6">
+                  <BarChart3 className="w-9 h-9 text-slate-300 mb-2" />
+                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No sales recorded in this period</p>
+                  <p className="text-xs text-slate-500 mt-1 mb-3">Create your first POS bill to see live sales charts.</p>
+                  <Button variant="primary" size="sm" onClick={() => navigate('/pos')}>
+                    Naya Bill Banayein
+                  </Button>
+                </div>
+              ) : (
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data.salesTrend}>
+                    <AreaChart data={data.salesTrend} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                       <defs>
-                        <linearGradient id="salesGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
-                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                        <linearGradient id="dukaanEmeraldGradient" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#059669" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#059669" stopOpacity={0.02} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                      <XAxis
-                        dataKey="date"
-                        stroke="#64748b"
-                        fontSize={11}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        stroke="#64748b"
-                        fontSize={11}
-                        tickLine={false}
-                        tickFormatter={(v) => `₹${v}`}
-                      />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}`} />
                       <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          border: '1px solid #334155',
-                          borderRadius: '0.75rem',
-                          color: '#fff',
-                          fontSize: '12px',
-                        }}
-                        formatter={(val: any) => [`₹${val}`, 'Sales']}
+                        formatter={(value: any) => [formatCurrency(Number(value || 0)), 'Sales']}
+                        contentStyle={{ borderRadius: '12px', border: '1px solid #D1FAE5', fontSize: '12px' }}
                       />
                       <Area
                         type="monotone"
                         dataKey="sales"
-                        stroke="#3b82f6"
-                        strokeWidth={2}
-                        fillOpacity={1}
-                        fill="url(#salesGrad)"
+                        stroke="#059669"
+                        strokeWidth={2.5}
+                        fill="url(#dukaanEmeraldGradient)"
                       />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
-              ) : (
-                <div className="h-64 flex flex-col items-center justify-center text-center p-6 border border-dashed border-slate-800 rounded-xl">
-                  <Receipt className="w-8 h-8 text-slate-600 mb-2" />
-                  <p className="text-xs text-slate-400">
-                    {language === 'hi' ? 'इस अवधि में कोई बिक्री रिकॉर्ड नहीं है।' : 'No sales recorded in this period.'}
-                  </p>
-                </div>
               )}
             </div>
 
-            {/* Payment Methods Distribution (1 Column) */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-sm space-y-4 flex flex-col justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                  <Wallet className="w-4 h-4 text-emerald-400" />
-                  <span>{t('paymentBreakdownTitle')}</span>
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {language === 'hi' ? 'कैश, UPI व उधारी का अनुपात' : 'Cash, UPI, and credit split'}
-                </p>
+            {/* Payment Breakdown + Business Insights Summary */}
+            <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-extrabold text-[#1E293B] dark:text-white flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-[#0F766E]" />
+                  <span>Payment Methods</span>
+                </h2>
               </div>
 
-              {data?.paymentMethods && data.paymentMethods.length > 0 ? (
-                <div className="space-y-3.5 my-auto">
-                  {data.paymentMethods.map((m) => (
-                    <div key={m.method} className="space-y-1">
+              {data.paymentMethods.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  No payment records for this period yet.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {data.paymentMethods.map((pm) => (
+                    <div key={pm.method} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-200">
-                          {m.method}
+                        <span className="font-bold text-[#1E293B] dark:text-slate-200">
+                          {pm.method} <span className="text-slate-400 font-normal">({pm.count})</span>
                         </span>
-                        <div className="space-x-1.5">
-                          <span className="text-slate-400">({m.count} bills)</span>
-                          <span className="font-bold text-white">
-                            {formatCurrency(m.amount)}
-                          </span>
-                        </div>
+                        <span className="font-mono font-bold text-[#1E293B] dark:text-white">
+                          {formatCurrency(pm.amount)}
+                        </span>
                       </div>
-                      <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                      <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                         <div
-                          className="h-full rounded-full transition-all duration-500"
+                          className="h-full rounded-full transition-all duration-300"
                           style={{
-                            width: `${Math.min(100, m.percentage)}%`,
-                            backgroundColor: PAYMENT_COLORS[m.method] || '#3b82f6',
+                            width: `${Math.min(100, Math.max(2, pm.percentage))}%`,
+                            backgroundColor: PAYMENT_COLORS[pm.method] || '#059669',
                           }}
                         />
-                      </div>
-                      <div className="text-right text-[10px] text-slate-400">
-                        {m.percentage}% of sales
                       </div>
                     </div>
                   ))}
                 </div>
-              ) : (
-                <div className="h-48 flex flex-col items-center justify-center text-center p-6 border border-dashed border-slate-800 rounded-xl my-auto">
-                  <CreditCard className="w-8 h-8 text-slate-600 mb-2" />
-                  <p className="text-xs text-slate-400">
-                    {language === 'hi' ? 'कोई भुगतान डेटा नहीं मिला।' : 'No payment data for this period.'}
-                  </p>
-                </div>
               )}
 
-              <div className="pt-3 border-t border-slate-800 text-[11px] text-slate-400 text-center">
-                {t('costPolicyNotice')}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Period Expenses</span>
+                  <span className="font-mono font-bold text-rose-600">{formatCurrency(data.summary.totalExpenses)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Supplier Payables</span>
+                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                    {formatCurrency(data.summary.supplierOutstandingPayables)}
+                  </span>
+                </div>
+                {data.summary.estimatedCOGS > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Est. Gross Profit</span>
+                    <span className="font-mono font-bold text-[#059669]">
+                      {formatCurrency(data.summary.estimatedGrossProfit)} ({data.summary.estimatedGrossMarginPercent.toFixed(1)}%)
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Activity Tables & Dues Reconciliations (2 Columns) */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Left: Recent Completed Sales & Purchases */}
-            <div className="space-y-6">
-              {/* Recent Sales */}
-              <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                    <Receipt className="w-4 h-4 text-blue-400" />
-                    <span>{t('recentSalesTitle')}</span>
-                  </h3>
-                  <button
-                    onClick={() => navigate('/sales')}
-                    className="text-xs text-blue-400 hover:text-blue-300 font-semibold flex items-center"
-                  >
-                    <span>View all</span>
-                    <ArrowRight className="w-3 h-3 ml-0.5" />
-                  </button>
+          {/* 7B. REVENUE VS EXPENSES & PURCHASES + ORDER STATUS & TOP CUSTOMERS */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#1E293B] dark:text-white">
+                    {language === 'hi' ? 'आय बनाम खर्च और खरीद' : 'Revenue vs Expenses & Purchases'}
+                  </h2>
+                  <p className="text-[11px] text-slate-500">Period cash &amp; accrual comparison from MongoDB</p>
                 </div>
+                <Link to="/reports" className="text-xs font-bold text-[#059669] hover:underline">
+                  P&amp;L Details
+                </Link>
+              </div>
+              {data.salesTrend.length === 0 ? (
+                <div className="h-52 flex items-center justify-center text-xs text-slate-400">
+                  No sales, purchases, or expenses recorded in this period.
+                </div>
+              ) : (
+                <div className="h-52 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={data.salesTrend} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}`} />
+                      <Tooltip formatter={(value: any) => formatCurrency(Number(value || 0))} />
+                      <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      <Bar dataKey="sales" name="Sales" fill="#059669" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="purchases" name="Purchases" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="expenses" name="Expenses" fill="#E11D48" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
 
-                {data?.recentSales && data.recentSales.length > 0 ? (
-                  <div className="divide-y divide-slate-800/80">
-                    {data.recentSales.map((s) => (
+            <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    Online Order Status
+                  </h3>
+                  <Link to="/shop/orders" className="text-[11px] font-bold text-[#059669] hover:underline">
+                    Manage
+                  </Link>
+                </div>
+                {!data.orderStatusBreakdown?.length ? (
+                  <p className="text-xs text-slate-400 py-2">No online marketplace orders yet.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {data.orderStatusBreakdown.map((o) => (
                       <div
-                        key={s.id}
-                        className="py-2.5 flex items-center justify-between text-xs hover:bg-slate-800/30 px-1 rounded-lg transition-colors"
+                        key={o.status}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-center gap-1.5"
                       >
-                        <div>
-                          <div className="font-semibold text-slate-200">
-                            {s.invoiceNumber}
-                          </div>
-                          <div className="text-[11px] text-slate-400 flex items-center space-x-1.5">
-                            <span>{s.customerName}</span>
-                            <span>•</span>
-                            <span>{formatTime(s.createdAt)}</span>
-                          </div>
-                        </div>
-
-                        <div className="text-right">
-                          <div className="font-bold text-white">
-                            {formatCurrency(s.totalAmount)}
-                          </div>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              s.paymentMethod === 'CREDIT'
-                                ? 'bg-amber-500/20 text-amber-400'
-                                : 'bg-emerald-500/20 text-emerald-400'
-                            }`}
-                          >
-                            {s.paymentMethod}
-                          </span>
-                        </div>
+                        <span className="font-semibold text-slate-600">{o.status}</span>
+                        <span className="font-mono font-extrabold text-slate-900">{o.count}</span>
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-slate-400 text-center py-6">
-                    {language === 'hi' ? 'कोई हालिया बिल उपलब्ध नहीं है।' : 'No recent bills available.'}
-                  </p>
                 )}
               </div>
 
-              {/* Recent Purchases */}
-              <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-2">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                    <Truck className="w-4 h-4 text-blue-400" />
-                    <span>{t('recentPurchasesTitle')}</span>
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    Top Customers
                   </h3>
-                  <button
-                    onClick={() => navigate('/purchases')}
-                    className="text-xs text-blue-400 hover:text-blue-300 font-semibold flex items-center"
-                  >
-                    <span>View all</span>
-                    <ArrowRight className="w-3 h-3 ml-0.5" />
-                  </button>
+                  <Link to="/customers" className="text-[11px] font-bold text-[#059669] hover:underline">
+                    Directory
+                  </Link>
                 </div>
-
-                {data?.recentPurchases && data.recentPurchases.length > 0 ? (
-                  <div className="divide-y divide-slate-800/80">
-                    {data.recentPurchases.map((p) => (
-                      <div
-                        key={p.id}
-                        className="py-2.5 flex items-center justify-between text-xs hover:bg-slate-800/30 px-1 rounded-lg transition-colors"
-                      >
-                        <div>
-                          <div className="font-semibold text-slate-200">
-                            {p.supplierInvoiceNumber || p.invoiceNumber}
-                          </div>
-                          <div className="text-[11px] text-slate-400 flex items-center space-x-1.5">
-                            <span>{p.supplierName}</span>
-                            <span>•</span>
-                            <span>{formatDate(p.purchaseDate)}</span>
-                          </div>
-                        </div>
-
-                        <div className="text-right">
-                          <div className="font-bold text-white">
-                            {formatCurrency(p.totalAmount)}
-                          </div>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              p.paymentStatus === 'PAID'
-                                ? 'bg-emerald-500/20 text-emerald-400'
-                                : 'bg-amber-500/20 text-amber-400'
-                            }`}
-                          >
-                            {p.paymentStatus}
-                          </span>
-                        </div>
+                {!data.topCustomers?.length ? (
+                  <p className="text-xs text-slate-400 py-2">Link customers on POS bills to see rankings.</p>
+                ) : (
+                  <div className="space-y-1.5 text-xs">
+                    {data.topCustomers.slice(0, 4).map((tc, i) => (
+                      <div key={tc.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-slate-700">
+                          {i + 1}. {tc.name} <span className="text-slate-400 font-normal">({tc.billsCount})</span>
+                        </span>
+                        <span className="font-mono font-bold text-[#059669] shrink-0">
+                          {formatCurrency(tc.totalSpent)}
+                        </span>
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-slate-400 text-center py-6">
-                    {language === 'hi' ? 'कोई हालिया खरीद रिकॉर्ड नहीं है।' : 'No recent purchases recorded.'}
-                  </p>
                 )}
               </div>
             </div>
+          </div>
 
-            {/* Right: Balances & Expenses (Udhaar Khata & Payables) */}
-            <div className="space-y-6">
-              {/* Top Customer Udhaar (Debtors) */}
-              <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                    <BookOpen className="w-4 h-4 text-amber-400" />
-                    <span>{t('topDebtorsTitle')}</span>
-                  </h3>
-                  <button
-                    onClick={() => navigate('/khata')}
-                    className="text-xs text-amber-400 hover:text-amber-300 font-semibold flex items-center"
-                  >
-                    <span>Khata Book</span>
-                    <ArrowRight className="w-3 h-3 ml-0.5" />
-                  </button>
+          {/* 8. HAAL KI BIKRI (RECENT TRANSACTIONS) */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#1E293B] dark:text-white">
+                  {language === 'hi' ? 'हाल की बिक्री (Recent Transactions)' : 'Haal Ki Bikri (Recent Transactions)'}
+                </h2>
+                <p className="text-xs text-slate-500">Latest real invoices from your shop counter</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="text"
+                    value={txSearch}
+                    onChange={(e) => setTxSearch(e.target.value)}
+                    placeholder="Search invoice / customer..."
+                    className="bg-[#F8FAFC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-[#059669]"
+                  />
                 </div>
+                <select
+                  value={txStatusFilter}
+                  onChange={(e) => setTxStatusFilter(e.target.value as any)}
+                  className="bg-[#F8FAFC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:border-[#059669]"
+                >
+                  <option value="ALL">All Status</option>
+                  <option value="PAID">Paid</option>
+                  <option value="PARTIAL">Partial</option>
+                  <option value="UNPAID">Unpaid</option>
+                  <option value="CANCELLED">Cancelled</option>
+                </select>
+                <Link to="/sales" className="text-xs font-bold text-[#059669] hover:underline whitespace-nowrap">
+                  View all
+                </Link>
+              </div>
+            </div>
 
-                {data?.topDebtors && data.topDebtors.length > 0 ? (
-                  <div className="divide-y divide-slate-800/80">
-                    {data.topDebtors.map((c) => (
-                      <div
-                        key={c.id}
-                        className="py-2.5 flex items-center justify-between text-xs hover:bg-slate-800/30 px-1 rounded-lg transition-colors"
-                      >
-                        <div>
-                          <div className="font-semibold text-slate-200">
-                            {c.name}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {c.phone || 'No phone'}
-                          </div>
-                        </div>
-
-                        <div className="text-right">
-                          <span className="font-bold text-amber-400">
-                            {formatCurrency(c.balance)}
-                          </span>
-                          <div className="text-[10px] text-slate-400">Udhaar Due</div>
-                        </div>
-                      </div>
+            {filteredRecentSales.length === 0 ? (
+              <div className="py-10 text-center bg-[#F8FAFC] dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+                <ShoppingBag className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No matching transactions</p>
+                <p className="text-xs text-slate-500 mt-0.5">Bills generated at POS will appear here automatically.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#F8FAFC] dark:bg-slate-800 text-slate-500 uppercase tracking-wider text-[11px]">
+                    <tr>
+                      <th className="py-2.5 px-3 rounded-l-xl">Invoice</th>
+                      <th className="py-2.5 px-3">Customer</th>
+                      <th className="py-2.5 px-3">Date</th>
+                      <th className="py-2.5 px-3">Payment</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3 text-right">Amount</th>
+                      <th className="py-2.5 px-3 text-right rounded-r-xl">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredRecentSales.map((sale) => (
+                      <tr key={sale.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/50">
+                        <td className="py-3 px-3 font-mono font-bold text-[#1E293B] dark:text-white">
+                          {sale.invoiceNumber}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-slate-700 dark:text-slate-200">
+                          {sale.customerName || 'Walk-in Customer'}
+                        </td>
+                        <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                          {formatShortDate(sale.createdAt)}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-600 dark:text-slate-300">
+                          {sale.paymentMethod}
+                        </td>
+                        <td className="py-3 px-3">
+                          <Badge
+                            variant={
+                              sale.status === 'CANCELLED'
+                                ? 'danger'
+                                : sale.paymentStatus === 'PAID'
+                                ? 'success'
+                                : 'warning'
+                            }
+                            size="sm"
+                          >
+                            {sale.status === 'CANCELLED' ? 'CANCELLED' : sale.paymentStatus}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-bold text-[#1E293B] dark:text-white">
+                          {formatCurrency(sale.totalAmount)}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <Link
+                            to={`/pos/receipt/${sale.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D1FAE5]/70 hover:bg-[#D1FAE5] text-[#064E3B] font-bold"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </Link>
+                        </td>
+                      </tr>
                     ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-400 text-center py-6">
-                    {language === 'hi' ? 'किसी ग्राहक पर कोई उधारी बकाया नहीं है।' : 'Zero customer Udhaar balance.'}
-                  </p>
-                )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* 9. LOW STOCK ALERTS, KHATA OVERVIEW & BUSINESS INSIGHTS */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            {/* Low Stock Alerts */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-[#1E293B] dark:text-white flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600" />
+                  <span>{language === 'hi' ? 'कम स्टॉक अलर्ट' : 'Low Stock Alerts'}</span>
+                </h2>
+                <Link to="/inventory" className="text-xs font-bold text-[#059669] hover:underline">
+                  Restock All
+                </Link>
               </div>
 
-              {/* Top Supplier Payables (Creditors) */}
-              <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                    <Truck className="w-4 h-4 text-blue-400" />
-                    <span>{t('topCreditorsTitle')}</span>
-                  </h3>
-                  <button
-                    onClick={() => navigate('/suppliers')}
-                    className="text-xs text-blue-400 hover:text-blue-300 font-semibold flex items-center"
-                  >
-                    <span>Suppliers list</span>
-                    <ArrowRight className="w-3 h-3 ml-0.5" />
-                  </button>
+              {lowStockItems.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-500">
+                  <CheckCircle2 className="w-8 h-8 text-[#059669] mx-auto mb-1.5" />
+                  All products are above their minimum stock levels.
                 </div>
-
-                {data?.topCreditors && data.topCreditors.length > 0 ? (
-                  <div className="divide-y divide-slate-800/80">
-                    {data.topCreditors.map((s) => (
-                      <div
-                        key={s.id}
-                        className="py-2.5 flex items-center justify-between text-xs hover:bg-slate-800/30 px-1 rounded-lg transition-colors"
-                      >
-                        <div>
-                          <div className="font-semibold text-slate-200">
-                            {s.name}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {s.phone || 'No contact'}
-                          </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {lowStockItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-[#F8FAFC] dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                          {item.imageUrl ? (
+                            <img
+                              src={resolveMediaUrl(item.imageUrl) || ''}
+                              alt={item.name}
+                              loading="lazy"
+                              className="w-full h-full object-contain p-0.5"
+                            />
+                          ) : (
+                            <Package className="w-4 h-4 text-slate-300" />
+                          )}
                         </div>
-
-                        <div className="text-right">
-                          <span className="font-bold text-blue-400">
-                            {formatCurrency(s.balance)}
-                          </span>
-                          <div className="text-[10px] text-slate-400">Payable Due</div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1E293B] dark:text-white truncate">{item.name}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {item.currentStock} {item.unit} left • Min {item.lowStockThreshold}
+                          </p>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-400 text-center py-6">
-                    {language === 'hi' ? 'सप्लायरों की कोई बकाया देनदारी नहीं है।' : 'Zero supplier payables.'}
-                  </p>
-                )}
+                      <Link
+                        to="/inventory"
+                        className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold shrink-0"
+                      >
+                        Restock
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Customer & Khata Overview */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-[#1E293B] dark:text-white flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-amber-600" />
+                  <span>Customer &amp; Khata</span>
+                </h2>
+                <Link to="/customers" className="text-xs font-bold text-[#059669] hover:underline">
+                  View All ({totalCustomers})
+                </Link>
               </div>
 
-              {/* Recent Business Expenses */}
-              <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                    <Wallet className="w-4 h-4 text-rose-400" />
-                    <span>{t('recentExpensesTitle')}</span>
-                  </h3>
-                  <button
-                    onClick={() => navigate('/expenses')}
-                    className="text-xs text-rose-400 hover:text-rose-300 font-semibold flex items-center"
-                  >
-                    <span>View all</span>
-                    <ArrowRight className="w-3 h-3 ml-0.5" />
-                  </button>
+              <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900 flex items-center justify-between text-xs">
+                <span className="font-semibold text-amber-900 dark:text-amber-200">
+                  {language === 'hi' ? 'बाकी पैसा (Outstanding)' : 'Baaki Paisa'}
+                </span>
+                <span className="font-mono font-extrabold text-amber-900 dark:text-amber-200">
+                  {formatCurrency(data.summary.customerOutstandingCredit)}
+                </span>
+              </div>
+
+              {data.topDebtors.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-500">
+                  No pending customer Udhaar balances right now.
                 </div>
+              ) : (
+                <div className="space-y-2">
+                  {data.topDebtors.slice(0, 5).map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-[#F8FAFC] dark:bg-slate-800/60 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#1E293B] dark:text-white truncate">{d.name}</p>
+                        <p className="text-[11px] text-slate-500">{d.phone || 'No mobile'}</p>
+                      </div>
+                      <span className="font-mono font-bold text-amber-700 dark:text-amber-400 shrink-0">
+                        {formatCurrency(d.balance)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
-                {data?.recentExpenses && data.recentExpenses.length > 0 ? (
-                  <div className="divide-y divide-slate-800/80">
-                    {data.recentExpenses.map((e) => (
-                      <div
-                        key={e.id}
-                        className="py-2 flex items-center justify-between text-xs hover:bg-slate-800/30 px-1 rounded-lg transition-colors"
-                      >
-                        <div>
-                          <div className="font-semibold text-slate-200">
-                            {e.title}
-                          </div>
-                          <div className="text-[11px] text-slate-400 flex items-center space-x-1.5">
-                            <span className="px-1.5 py-0.2 rounded bg-slate-800 text-[10px] text-slate-300">
-                              {e.category}
-                            </span>
-                            <span>•</span>
-                            <span>{formatDate(e.expenseDate)}</span>
-                          </div>
-                        </div>
+            {/* Business Insights & Top Sellers */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-[#1E293B] dark:text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#059669]" />
+                  <span>Business Insights</span>
+                </h2>
+                <Link to="/reports" className="text-xs font-bold text-[#059669] hover:underline flex items-center gap-1">
+                  Reports <ArrowRight className="w-3 h-3" />
+                </Link>
+              </div>
 
-                        <div className="font-bold text-white">
-                          {formatCurrency(e.amount)}
-                        </div>
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="p-3 rounded-xl bg-[#D1FAE5]/50 dark:bg-emerald-950/40">
+                  <span className="text-[11px] text-[#064E3B] dark:text-emerald-200 block">Operating Result</span>
+                  <span className="font-mono font-extrabold text-sm text-[#064E3B] dark:text-emerald-300">
+                    {formatCurrency(data.summary.estimatedOperatingResult)}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700">
+                  <span className="text-[11px] text-slate-500 block">Expenses</span>
+                  <span className="font-mono font-extrabold text-sm text-[#1E293B] dark:text-white">
+                    {formatCurrency(data.summary.totalExpenses)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                  Best-Selling Products
+                </p>
+                {topProducts.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4 text-center">
+                    Sell products through POS to see best-seller rankings.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {topProducts.map((tp, idx) => (
+                      <div key={tp.id || tp.name + idx} className="flex items-center justify-between text-xs gap-2">
+                        <span className="truncate font-semibold text-slate-700 dark:text-slate-200">
+                          {idx + 1}. {tp.name}
+                        </span>
+                        <span className="font-mono font-bold text-[#059669] shrink-0">
+                          {typeof tp.revenue === 'number'
+                            ? formatCurrency(tp.revenue)
+                            : `${tp.quantitySold || 0} sold`}
+                        </span>
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-slate-400 text-center py-6">
-                    {language === 'hi' ? 'कोई हालिया खर्च दर्ज नहीं है।' : 'No recent expenses recorded.'}
-                  </p>
                 )}
               </div>
             </div>
           </div>
         </>
-      )}
+      ) : null}
     </div>
   );
 };
+
+export default Dashboard;

@@ -1,22 +1,17 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
 import * as authController from './auth.controller.js';
 import { requireAuth } from '../../middleware/auth.js';
+import { authLimiter } from '../../middleware/rateLimiters.js';
 
 export const authRouter = Router();
 
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 30, // Limit each IP to 30 requests per windowMs
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: 'Too many authentication attempts. Please try again after 15 minutes.',
-  },
-});
-
+authRouter.get('/otp/status', authController.getOtpStatus);
+authRouter.post('/otp/send', authLimiter, authController.sendRegistrationOtp);
+authRouter.post('/otp/verify', authLimiter, authController.verifyRegistrationOtp);
 authRouter.post('/register', authLimiter, authController.register);
 authRouter.post('/login', authLimiter, authController.login);
+authRouter.post('/forgot-password', authLimiter, authController.forgotPassword);
+authRouter.post('/reset-password', authLimiter, authController.resetPassword);
 authRouter.get('/me', requireAuth, authController.me);
+authRouter.post('/change-password', requireAuth, authController.changePassword);
 authRouter.post('/logout', requireAuth, authController.logout);

@@ -4,33 +4,289 @@
 
 @layer base {
   body {
-    @apply bg-slate-950 text-slate-100 font-sans antialiased selection:bg-emerald-500 selection:text-white;
-    font-family: 'Inter', 'Noto Sans Devanagari', system-ui, sans-serif;
+    background-color: #F6F7FB;
+    color: #1A1F36;
+    font-family: 'Inter', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
+    @apply selection:bg-indigo-600 selection:text-white;
   }
 
-  /* Custom scrollbar for modern Kirana POS & dashboards */
+  h1, h2, h3 {
+    font-family: 'Plus Jakarta Sans', 'Inter', 'Noto Sans Devanagari', sans-serif;
+  }
+
+  /* Prevent Devanagari matra clipping in Hindi mode */
+  html[lang="hi"] body {
+    font-family: 'Noto Sans Devanagari', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    line-height: 1.55;
+  }
+  html[lang="hi"] h1,
+  html[lang="hi"] h2,
+  html[lang="hi"] h3 {
+    font-family: 'Noto Sans Devanagari', 'Plus Jakarta Sans', 'Inter', sans-serif;
+    line-height: 1.32;
+  }
+  html[lang="hi"] button,
+  html[lang="hi"] input,
+  html[lang="hi"] select {
+    line-height: 1.45;
+  }
+
+  /* Tabular numerals for crisp currency & stock alignment */
+  .font-mono,
+  [class*="font-mono"] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Refined, ultra-thin scrollbar */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
   ::-webkit-scrollbar-track {
-    background: #0f172a;
+    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #334155;
-    border-radius: 3px;
+    background: #D4D8E8;
+    border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #475569;
+    background: #AEB5CC;
   }
 }
 
-.glass-card {
-  background: rgba(15, 23, 42, 0.75);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(51, 65, 85, 0.6);
+/* Smooth modal & dropdown enter animations (compatible with animate-in utilities) */
+@keyframes dukanFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
-.glow-emerald {
-  box-shadow: 0 0 25px -5px rgba(30, 164, 115, 0.25);
+@keyframes dukanZoomIn95 {
+  from { opacity: 0; transform: scale(0.96) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes dukanSlideDown {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-in.fade-in {
+  animation: dukanFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-in.fade-in.zoom-in-95 {
+  animation: dukanZoomIn95 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-in.fade-in.slide-in-from-top-1 {
+  animation: dukanSlideDown 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Hero Orbit Ecosystem Animations (GPU-accelerated, zero layout thrash) */
+@keyframes orbitSpinCW {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orbitSpinCCW {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes orbitFloatPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+.orbit-ring-cw {
+  animation: orbitSpinCW var(--orbit-duration, 32s) linear infinite;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.orbit-ring-ccw {
+  animation: orbitSpinCCW var(--orbit-duration, 44s) linear infinite;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.orbit-stage:hover .orbit-ring-cw,
+.orbit-stage:hover .orbit-ring-ccw {
+  animation-play-state: paused;
+}
+
+.orbit-core-glow {
+  animation: orbitFloatPulse 5s ease-in-out infinite;
+}
+
+@keyframes orbitCardFloat {
+  0%, 100% {
+    transform: translate(-50%, -50%) translateY(0px);
+  }
+  50% {
+    transform: translate(-50%, -50%) translateY(-6px);
+  }
+}
+
+.orbit-card-float {
+  animation: orbitCardFloat var(--float-duration, 4.5s) ease-in-out infinite;
+  animation-delay: var(--float-delay, 0s);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-ring-cw,
+  .orbit-ring-ccw,
+  .orbit-core-glow,
+  .orbit-card-float {
+    animation: none !important;
+  }
+}
+
+@layer components {
+  /* Ambient subtle canvas backdrop */
+  .app-canvas-bg {
+    background-color: #F6F7FB;
+    background-image:
+      radial-gradient(at 0% 0%, rgba(98, 91, 246, 0.045) 0px, transparent 50%),
+      radial-gradient(at 100% 0%, rgba(22, 168, 121, 0.035) 0px, transparent 45%);
+  }
+
+  /* Linear/Stripe-inspired Card */
+  .saas-card {
+    background-color: #FFFFFF;
+    border: 1px solid #E6E8F2;
+    border-radius: 0.875rem;
+    box-shadow: 0 1px 3px 0 rgba(21, 27, 53, 0.03), 0 6px 18px -6px rgba(21, 27, 53, 0.03);
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .saas-card-interactive {
+    background-color: #FFFFFF;
+    border: 1px solid #E6E8F2;
+    border-radius: 0.875rem;
+    box-shadow: 0 1px 3px 0 rgba(21, 27, 53, 0.03);
+    transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .saas-card-interactive:hover {
+    border-color: #C8C4FE;
+    box-shadow: 0 10px 24px -6px rgba(21, 27, 53, 0.08), 0 2px 6px -2px rgba(98, 91, 246, 0.08);
+    transform: translateY(-2px);
+  }
+
+  /* Clean Data Table */
+  .saas-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .saas-table th {
+    background-color: #F8F9FD;
+    color: #6B728A;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid #E6E8F2;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .saas-table td {
+    padding: 0.875rem 1rem;
+    font-size: 0.8125rem;
+    color: #1A1F36;
+    border-bottom: 1px solid #F1F3F9;
+    background-color: #FFFFFF;
+    transition: background-color 0.12s ease;
+  }
+  .saas-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+  .saas-table tbody tr:hover td {
+    background-color: #F8F9FE;
+  }
+
+  /* Polished Input Focus Rings */
+  .saas-input {
+    background-color: #FFFFFF;
+    border: 1px solid #DFE3EE;
+    border-radius: 0.625rem;
+    color: #1A1F36;
+    font-size: 0.875rem;
+    padding: 0.5rem 0.875rem;
+    transition: all 0.15s ease-in-out;
+  }
+  .saas-input:focus {
+    outline: none;
+    border-color: #625BF6;
+    box-shadow: 0 0 0 3px rgba(98, 91, 246, 0.15);
+  }
+  .saas-input::placeholder {
+    color: #9CA3AF;
+  }
+
+  /* Dark mode support across custom utilities */
+  .dark body {
+    background-color: #0B1120;
+    color: #F1F5F9;
+  }
+  .dark .app-canvas-bg {
+    background-color: #0B1120;
+    background-image:
+      radial-gradient(at 0% 0%, rgba(98, 91, 246, 0.12) 0px, transparent 50%),
+      radial-gradient(at 100% 0%, rgba(22, 168, 121, 0.08) 0px, transparent 45%);
+  }
+  .dark .saas-card,
+  .dark .saas-card-interactive {
+    background-color: #111827;
+    border-color: #1F2937;
+    color: #F1F5F9;
+  }
+  .dark .saas-table th {
+    background-color: #1E293B;
+    color: #94A3B8;
+    border-bottom-color: #334155;
+  }
+  .dark .saas-table td {
+    background-color: #111827;
+    color: #E2E8F0;
+    border-bottom-color: #1F2937;
+  }
+  .dark .saas-table tbody tr:hover td {
+    background-color: #1E293B;
+  }
+  .dark .saas-input {
+    background-color: #1E293B;
+    border-color: #334155;
+    color: #F8FAFC;
+  }
+}
+
+@layer utilities {
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
 }
