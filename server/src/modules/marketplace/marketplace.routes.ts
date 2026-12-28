@@ -5,20 +5,20 @@ import { checkoutLimiter } from '../../middleware/rateLimiters.js';
 
 export const marketplaceRouter = Router();
 
-// Public storefront discovery
-marketplaceRouter.get('/home', (_req, res, next) => {
-  res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-  next();
-}, controller.getHome);
-marketplaceRouter.get('/plans', (_req, res, next) => {
-  res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-  next();
-}, controller.listPlans);
-marketplaceRouter.get('/featured-shops', controller.listFeaturedShops);
-marketplaceRouter.get('/shops', controller.listShops);
-marketplaceRouter.get('/shops/:shopId', controller.getShopDetail);
-marketplaceRouter.get('/products', controller.listProducts);
-marketplaceRouter.get('/products/:productId', controller.getProductDetail);
+const publicCache = (maxAgeSeconds: number, swrSeconds: number) =>
+  (_req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
+    res.setHeader('Cache-Control', `public, max-age=${maxAgeSeconds}, stale-while-revalidate=${swrSeconds}`);
+    next();
+  };
+
+// Public storefront discovery (cached safely — never caches private/auth endpoints)
+marketplaceRouter.get('/home', publicCache(60, 300), controller.getHome);
+marketplaceRouter.get('/plans', publicCache(60, 300), controller.listPlans);
+marketplaceRouter.get('/featured-shops', publicCache(30, 120), controller.listFeaturedShops);
+marketplaceRouter.get('/shops', publicCache(30, 120), controller.listShops);
+marketplaceRouter.get('/shops/:shopId', publicCache(30, 120), controller.getShopDetail);
+marketplaceRouter.get('/products', publicCache(30, 120), controller.listProducts);
+marketplaceRouter.get('/products/:productId', publicCache(30, 120), controller.getProductDetail);
 marketplaceRouter.post('/support', optionalAuth, controller.submitSupport);
 marketplaceRouter.get('/support/my-tickets', requireAuth, controller.listMySupportTickets);
 marketplaceRouter.get('/support/my-tickets/:ticketId', requireAuth, controller.getMySupportTicketDetail);

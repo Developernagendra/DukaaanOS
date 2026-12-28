@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { AuthProvider } from './context/AuthContext.js';
 import { FounderAuthProvider } from './context/FounderAuthContext.js';
 import { LanguageProvider } from './context/LanguageContext.js';
@@ -86,6 +87,7 @@ const RouteFallback: React.FC = () => (
 
 export const App: React.FC = () => {
   return (
+    <MotionConfig reducedMotion="user">
     <BrowserRouter>
       <ThemeProvider>
         <ToastProvider>
@@ -213,6 +215,7 @@ export const App: React.FC = () => {
         </ToastProvider>
       </ThemeProvider>
     </BrowserRouter>
+    </MotionConfig>
   );
 };
 export default App;

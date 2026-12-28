@@ -42,8 +42,8 @@ export const MarketplaceShopCard: React.FC<MarketplaceShopCardProps> = ({
   const [coverBroken, setCoverBroken] = useState(false);
   const [logoBroken, setLogoBroken] = useState(false);
 
-  const coverSrc = !coverBroken ? resolveMediaUrl(shop.bannerUrl) : null;
-  const logoSrc = !logoBroken ? resolveMediaUrl(shop.logoUrl) : null;
+  const coverSrc = !coverBroken ? resolveMediaUrl(shop.bannerUrl, { width: 600 }) : null;
+  const logoSrc = !logoBroken ? resolveMediaUrl(shop.logoUrl, { width: 160 }) : null;
   const shopPath = `/shop/${encodeURIComponent(shop.slug || shop.id)}`;
 
   return (
@@ -59,6 +59,8 @@ export const MarketplaceShopCard: React.FC<MarketplaceShopCardProps> = ({
               <img
                 src={coverSrc}
                 alt={`${shop.name} storefront`}
+                width={600}
+                height={338}
                 loading="lazy"
                 decoding="async"
                 onError={() => setCoverBroken(true)}
@@ -114,6 +116,8 @@ export const MarketplaceShopCard: React.FC<MarketplaceShopCardProps> = ({
                 <img
                   src={logoSrc}
                   alt={`${shop.name} logo`}
+                  width={160}
+                  height={160}
                   loading="lazy"
                   decoding="async"
                   onError={() => setLogoBroken(true)}

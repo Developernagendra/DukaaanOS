@@ -94,7 +94,7 @@ function getProductImageCandidates(
   const seen = new Set<string>();
   const resolved: string[] = [];
   for (const raw of rawList) {
-    const url = resolveMediaUrl(raw);
+    const url = resolveMediaUrl(raw, { width: 300 });
     if (url && !seen.has(url)) {
       seen.add(url);
       resolved.push(url);
@@ -141,6 +141,8 @@ const PosProductImage: React.FC<PosProductImageProps> = React.memo(
           <img
             src={currentSrc}
             alt={product.name}
+            width={300}
+            height={300}
             loading={lazy ? 'lazy' : 'eager'}
             decoding="async"
             onError={() => setCandidateIndex((prev) => prev + 1)}

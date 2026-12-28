@@ -25,11 +25,18 @@ const ALLOWED_INPUT_TYPES = new Set([
   'image/avif',
 ]);
 
+export interface MediaTransformOptions {
+  width?: number;
+  height?: number;
+  quality?: number | 'auto';
+  crop?: 'limit' | 'fill' | 'fit';
+}
+
 /**
  * Resolves a stored image URL against the configured API origin and
- * injects Cloudinary `f_auto,q_auto` optimization when applicable.
+ * injects Cloudinary `f_auto,q_auto` (plus optional responsive resize) when applicable.
  */
-export function resolveMediaUrl(url?: string | null): string | null {
+export function resolveMediaUrl(url?: string | null, options?: MediaTransformOptions): string | null {
   if (!url || typeof url !== 'string') return null;
   const trimmed = url.trim();
   if (!trimmed) return null;
@@ -39,9 +46,13 @@ export function resolveMediaUrl(url?: string | null): string | null {
     return base ? `${base}${trimmed}` : trimmed;
   }
 
-  // Inject Cloudinary automatic format & quality optimization for uploaded Cloudinary assets
+  // Inject Cloudinary automatic format, quality, and optional width/height thumbnail sizing
   if (trimmed.includes('res.cloudinary.com/') && trimmed.includes('/image/upload/') && !trimmed.includes('/f_auto')) {
-    return trimmed.replace('/image/upload/', '/image/upload/f_auto,q_auto/');
+    const parts = ['f_auto', options?.quality ? `q_${options.quality}` : 'q_auto'];
+    if (options?.width && options.width > 0) parts.push(`w_${Math.round(options.width)}`);
+    if (options?.height && options.height > 0) parts.push(`h_${Math.round(options.height)}`);
+    if (options?.width || options?.height) parts.push(`c_${options?.crop || 'limit'}`);
+    return trimmed.replace('/image/upload/', `/image/upload/${parts.join(',')}/`);
   }
 
   return trimmed;

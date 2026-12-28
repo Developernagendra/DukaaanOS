@@ -63,7 +63,7 @@ export const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = ({
   const [quickViewOpen, setQuickViewOpen] = useState(false);
 
   const primaryRawUrl = product.imageUrl || (Array.isArray(product.images) ? product.images[0] : null) || null;
-  const resolvedImg = !imgBroken ? resolveMediaUrl(primaryRawUrl) : null;
+  const resolvedImg = !imgBroken ? resolveMediaUrl(primaryRawUrl, { width: 400 }) : null;
   const totalPhotos = Array.from(
     new Set([product.imageUrl, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean))
   ).length;
@@ -168,6 +168,8 @@ export const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = ({
               <img
                 src={resolvedImg}
                 alt={product.name}
+                width={400}
+                height={300}
                 loading="lazy"
                 decoding="async"
                 onError={() => setImgBroken(true)}
