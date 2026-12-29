@@ -244,7 +244,7 @@ export const MarketplaceHome: React.FC = () => {
                 height={900}
                 loading="eager"
                 decoding="async"
-                fetchPriority="high"
+                {...({ fetchpriority: 'high' } as Record<string, string>)}
                 className="w-full h-full object-cover object-top"
               />
             </div>
