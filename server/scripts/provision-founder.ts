@@ -2,7 +2,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import bcrypt from 'bcryptjs';
-import { connectDB, disconnectDB, uuidv4 } from '../src/config/database.js';
+import { connectDB, disconnectDB, uuidv4, extractDatabaseName, ALLOWED_DEV_DB } from '../src/config/database.js';
 import { UserModel } from '../src/models/index.js';
 import { ensureDefaultPlansAndSettings } from '../src/modules/founder/founder.service.js';
 
@@ -16,6 +16,13 @@ async function main() {
     console.error('❌ Error: Missing required founder credentials.');
     console.error('Usage: npx tsx scripts/provision-founder.ts <phone> <email> <name> <password>');
     console.error('Or set environment variables: FOUNDER_PHONE, FOUNDER_EMAIL, FOUNDER_NAME, FOUNDER_PASSWORD');
+    process.exit(1);
+  }
+
+  const env = process.env.NODE_ENV || 'development';
+  const dbName = extractDatabaseName(process.env.MONGODB_URI || '');
+  if ((env === 'production' || dbName !== ALLOWED_DEV_DB) && process.env.ALLOW_PROD_PROVISION !== 'YES') {
+    console.error(`❌ SAFETY BLOCK: Refusing to run provision-founder.ts against "${dbName || '(unknown)'}" (${env}) without ALLOW_PROD_PROVISION=YES.`);
     process.exit(1);
   }
 
@@ -55,7 +62,7 @@ async function main() {
   console.log('✅ Platform Founder Super Admin Provisioned Successfully');
   console.log(`Phone:      ${user.phone}`);
   console.log(`Email:      ${user.email}`);
-  console.log(`Password:   ${password}`);
+  console.log(`Password:   [REDACTED]`);
   console.log(`SuperAdmin: ${user.isSuperAdmin}`);
   console.log('====================================================');
 

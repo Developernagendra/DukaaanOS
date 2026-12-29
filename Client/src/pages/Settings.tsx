@@ -54,13 +54,22 @@ export const Settings: React.FC = () => {
   const [coverBroken, setCoverBroken] = useState(false);
   const [supportsDelivery, setSupportsDelivery] = useState(activeShop?.supportsDelivery !== false);
   const [supportsPickup, setSupportsPickup] = useState(activeShop?.supportsPickup !== false);
-  const [deliveryFee, setDeliveryFee] = useState<number>(Number(activeShop?.deliveryFee || 0));
-  const [minOrderAmount, setMinOrderAmount] = useState<number>(Number(activeShop?.minOrderAmount || 0));
+  const toSafeNumber = (val: unknown, fallback = 0): number => {
+    if (val == null || val === '') return fallback;
+    if (typeof val === 'object' && val !== null && '$numberDecimal' in (val as Record<string, unknown>)) {
+      const parsed = parseFloat(String((val as { $numberDecimal: string }).$numberDecimal));
+      return Number.isFinite(parsed) ? parsed : fallback;
+    }
+    const parsed = Number(val);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  };
+  const [deliveryFee, setDeliveryFee] = useState<number>(toSafeNumber(activeShop?.deliveryFee, 0));
+  const [minOrderAmount, setMinOrderAmount] = useState<number>(toSafeNumber(activeShop?.minOrderAmount, 0));
   const [isOpen, setIsOpen] = useState(activeShop?.isOpen !== false);
   const [gstNumber, setGstNumber] = useState(activeShop?.gstNumber || '');
   const [invoicePrefix, setInvoicePrefix] = useState(activeShop?.invoicePrefix || 'INV-');
   const [lowStockAlert, setLowStockAlert] = useState<number>(
-    Number(activeShop?.lowStockAlertDefault || 5)
+    toSafeNumber(activeShop?.lowStockAlertDefault, 5)
   );
 
   const [members, setMembers] = useState<any[]>([]);
@@ -92,12 +101,12 @@ export const Settings: React.FC = () => {
     setCoverBroken(false);
     setSupportsDelivery(activeShop.supportsDelivery !== false);
     setSupportsPickup(activeShop.supportsPickup !== false);
-    setDeliveryFee(Number(activeShop.deliveryFee || 0));
-    setMinOrderAmount(Number(activeShop.minOrderAmount || 0));
+    setDeliveryFee(toSafeNumber(activeShop.deliveryFee, 0));
+    setMinOrderAmount(toSafeNumber(activeShop.minOrderAmount, 0));
     setIsOpen(activeShop.isOpen !== false);
     setGstNumber(activeShop.gstNumber || '');
     setInvoicePrefix(activeShop.invoicePrefix || 'INV-');
-    setLowStockAlert(Number(activeShop.lowStockAlertDefault || 5));
+    setLowStockAlert(toSafeNumber(activeShop.lowStockAlertDefault, 5));
 
     const fetchMembers = async () => {
       try {

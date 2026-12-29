@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import mongoose from 'mongoose';
 import { MediaAssetModel, ProductModel, ShopModel } from '../src/models/index.js';
+import { connectDB, disconnectDB } from '../src/config/database.js';
 
 const APPLY_MODE = process.argv.includes('--apply');
 
@@ -116,7 +117,7 @@ async function main() {
   console.log(`Mode: ${APPLY_MODE ? 'APPLY (UPLOAD + UPDATE DB)' : 'DRY-RUN (READ-ONLY)'}`);
   console.log(`Local image files found: ${files.length}`);
 
-  await mongoose.connect(mongoUri);
+  await connectDB(mongoUri);
   console.log('MongoDB connected.');
 
   try {
@@ -205,7 +206,7 @@ async function main() {
       console.log(`Rollback manifest saved to: ${manifestPath}`);
     }
   } finally {
-    await mongoose.disconnect();
+    await disconnectDB();
   }
 }
 

@@ -288,7 +288,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           ...(opts?.type && opts.type !== 'ALL' ? { type: opts.type } : {}),
         });
         const res = await apiRequest<{ items: AppNotification[]; unreadCount: number }>(
-          `/notifications?${q.toString()}`
+          `/notifications?${q.toString()}`,
+          { headers: { Authorization: `Bearer ${token}` } }
         );
         const items = res.items || [];
 

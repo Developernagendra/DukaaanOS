@@ -2,53 +2,63 @@
 set -euo pipefail
 
 # ==============================================================================
-# DukaanOS MongoDB Disaster Recovery & Verification Drill
+# DukaanOS MongoDB Disaster Recovery & Verification Drill (ISOLATED ONLY)
+# NEVER reads .env MONGODB_URI automatically and NEVER drops production DBs.
+# Usage:
+#   RECOVERY_SOURCE_URI="<non_prod_uri>" \
+#   RECOVERY_TARGET_URI="<isolated_recovery_uri>" \
+#   ./scripts/verify-mongo-recovery.sh
 # ==============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_DIR="$(dirname "${SCRIPT_DIR}")"
 TEST_BACKUP_DIR="${SERVER_DIR}/backups/test_verify_mongo"
-ISOLATED_DB_NAME="dukaanos_recovery_verify_test"
 
-echo "=========================================================="
-echo "DukaanOS MongoDB Disaster Recovery & Verification Drill"
-echo "=========================================================="
+SOURCE_URI="${RECOVERY_SOURCE_URI:-}"
+TARGET_URI="${RECOVERY_TARGET_URI:-}"
 
-# 1. Take a fresh backup
-echo "==> Step 1: Performing live MongoDB backup..."
-"${SCRIPT_DIR}/backup-mongo.sh" "${TEST_BACKUP_DIR}"
+if [[ -z "${SOURCE_URI}" || -z "${TARGET_URI}" ]]; then
+  echo "SAFETY BLOCK: Both RECOVERY_SOURCE_URI and RECOVERY_TARGET_URI are required." >&2
+  echo "This script NEVER reads production MONGODB_URI from .env automatically." >&2
+  exit 1
+fi
 
+extract_db() {
+  echo "$1" | sed -E 's|\?.*$||; s|/+$||; s|^[^:]+://[^/]+/||'
+}
+
+SOURCE_DB=$(extract_db "${SOURCE_URI}")
+TARGET_DB=$(extract_db "${TARGET_URI}")
+SOURCE_LOWER=$(echo "${SOURCE_DB}" | tr '[:upper:]' '[:lower:]')
+TARGET_LOWER=$(echo "${TARGET_DB}" | tr '[:upper:]' '[:lower:]')
+
+if [[ "${NODE_ENV:-}" == "production" ]]; then
+  echo "SAFETY BLOCK: Refusing to run recovery drill with NODE_ENV=production." >&2
+  exit 1
+fi
+
+if [[ "${SOURCE_DB}" == "${TARGET_DB}" ]]; then
+  echo "SAFETY BLOCK: Source and target database names must be different." >&2
+  exit 1
+fi
+
+if [[ "${SOURCE_LOWER}" == "dukaanos" && "${ALLOW_PROD_BACKUP_READ:-}" != "YES" ]]; then
+  echo "SAFETY BLOCK: Refusing to read production database '${SOURCE_DB}' without ALLOW_PROD_BACKUP_READ=YES." >&2
+  exit 1
+fi
+
+if [[ "${TARGET_LOWER}" != *"_recovery_"* && "${TARGET_LOWER}" != *"_test"* ]]; then
+  echo "SAFETY BLOCK: Target database '${TARGET_DB}' must contain '_recovery_' or '_test'." >&2
+  exit 1
+fi
+
+echo "==> Step 1: Backing up '${SOURCE_DB}'..."
+MONGODB_URI="${SOURCE_URI}" "${SCRIPT_DIR}/backup-mongo.sh" "${TEST_BACKUP_DIR}"
 LATEST_BACKUP=$(ls -t "${TEST_BACKUP_DIR}"/dukaanos_mongo_*.gz | head -n 1)
-echo "==> Latest backup artifact: ${LATEST_BACKUP}"
 
-# 2. Extract base host and create isolated test database URI
-MONGODB_URI=$(grep -E '^MONGODB_URI=' "${SERVER_DIR}/.env" | cut -d '=' -f 2- | tr -d '"'\')
-ISOLATED_URI=$(echo "${MONGODB_URI}" | sed -E "s|/dukaanos\?|/${ISOLATED_DB_NAME}\?|")
+echo "==> Step 2: Restoring into isolated verification database '${TARGET_DB}'..."
+TARGET_MONGODB_URI="${TARGET_URI}" "${SCRIPT_DIR}/restore-mongo.sh" "${LATEST_BACKUP}"
 
-echo "==> Step 2: Restoring into isolated verification database '${ISOLATED_DB_NAME}'..."
-mongorestore --uri="${ISOLATED_URI}" --nsInclude="dukaanos.*" --nsFrom="dukaanos.*" --nsTo="${ISOLATED_DB_NAME}.*" --archive="${LATEST_BACKUP}" --gzip --drop
-
-# 3. Verify collections and record counts using mongosh
-echo "==> Step 3: Verifying collections and documents in restored database..."
-if command -v mongosh >/dev/null 2>&1; then
-  VERIFY_OUT=$(mongosh "${ISOLATED_URI}" --quiet --eval "
-    const collections = db.getCollectionNames();
-    const users = db.users ? db.users.countDocuments() : 0;
-    const shops = db.shops ? db.shops.countDocuments() : 0;
-    const products = db.products ? db.products.countDocuments() : 0;
-    print(JSON.stringify({ collectionCount: collections.length, users, shops, products }));
-  ")
-  echo "Restoration Stats: ${VERIFY_OUT}"
-fi
-
-# 4. Cleanup isolated verification database
-echo "==> Step 4: Cleaning up verification database..."
-if command -v mongosh >/dev/null 2>&1; then
-  mongosh "${ISOLATED_URI}" --quiet --eval "db.dropDatabase();" >/dev/null 2>&1 || true
-fi
+echo "==> Step 3: Cleaning up temporary backup artifact (isolated DB preserved for inspection)."
 rm -rf "${TEST_BACKUP_DIR}"
-
-echo "=========================================================="
-echo "✅ SUCCESS: MongoDB disaster recovery verification test PASSED."
-echo "Backup was successfully created, checksummed, restored and verified."
-echo "=========================================================="
+echo "==> DONE: Safe recovery drill complete."
