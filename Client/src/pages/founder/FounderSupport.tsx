@@ -445,7 +445,7 @@ export const FounderSupport: React.FC = () => {
       {/* Ticket Detail & Reply Modal */}
       {selectedTicket && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative flex flex-col max-h-[90dvh] animate-in fade-in zoom-in-95 duration-150">
             <button
               onClick={() => setSelectedTicket(null)}
               className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-700 cursor-pointer"

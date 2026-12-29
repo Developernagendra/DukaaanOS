@@ -375,7 +375,7 @@ export const MarketplaceProductDetail: React.FC = () => {
             )}
 
             <div
-              className="max-w-3xl max-h-[84vh] w-full bg-white rounded-3xl p-4 sm:p-8 flex flex-col items-center justify-center gap-3"
+              className="max-w-3xl max-h-[84dvh] w-full bg-white rounded-3xl p-4 sm:p-8 flex flex-col items-center justify-center gap-3"
               onClick={(e) => e.stopPropagation()}
             >
               <img

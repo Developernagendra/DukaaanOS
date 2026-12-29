@@ -196,7 +196,7 @@ export const MarketplaceShops: React.FC = () => {
           <form
             onSubmit={handleFilterSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 max-h-[85vh] flex flex-col pb-[max(1rem,env(safe-area-inset-bottom))]"
+            className="w-full rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 max-h-[85dvh] flex flex-col pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
             <div className="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <h2 className="font-display text-base font-extrabold">Filter Local Shops</h2>
