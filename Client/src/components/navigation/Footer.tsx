@@ -115,7 +115,7 @@ export const Footer: React.FC<FooterProps> = ({
     <>
       <footer
         className={`relative overflow-hidden text-white ${
-          hasMobileBottomNav ? 'pb-20 md:pb-0' : ''
+          hasMobileBottomNav ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-0' : ''
         }`}
         style={{
           background: isPurple

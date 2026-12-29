@@ -102,10 +102,11 @@ const SHOPKEEPER_MORE_ITEMS: MoreMenuItem[] = [
   { to: '/khata', label: 'Payments & Khata', subtitle: 'Udhaar & collections', icon: BookOpen, perm: 'khata:view' },
   { to: '/sales', label: 'Payment Receipts', subtitle: 'Invoices & POS bills', icon: History, perm: 'sales:view' },
   { to: '/reports', label: 'Reports', subtitle: 'Profit, sales & CSV', icon: BarChart3, perm: 'reports:view' },
-  { to: '/shop/orders', label: 'Notifications', subtitle: 'Live online orders', icon: Bell, perm: 'orders:view' },
+  { to: '/shop/orders', label: 'Online Orders', subtitle: 'Live marketplace orders', icon: ShoppingBag, perm: 'orders:view' },
+  { to: '/notifications', label: 'Notifications', subtitle: 'Alerts & order updates', icon: Bell },
   { to: '/staff', label: 'Team & Access', subtitle: 'Staff roles & rights', icon: UserCheck, perm: 'staff:view' },
   { to: '/settings', label: 'Shop Settings', subtitle: 'GST, profile & store', icon: Settings, perm: 'settings:view' },
-  { to: '/#pricing', label: 'Subscription', subtitle: 'Plans & billing cycle', icon: CreditCard },
+  { to: '/subscription', label: 'Subscription', subtitle: 'Plans & billing cycle', icon: CreditCard },
 ];
 
 const ADMIN_MORE_ITEMS: MoreMenuItem[] = [
