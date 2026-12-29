@@ -140,7 +140,7 @@ export const MarketplaceHome: React.FC = () => {
               <span className="truncate">{isHi ? 'आपका विश्वसनीय लोकल मार्केटप्लेस' : 'Trusted Local Marketplace'}</span>
             </div>
 
-            <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.15]">
+            <h1 className="font-display text-[clamp(1.6rem,5.5vw,3rem)] font-extrabold tracking-tight leading-[1.15]">
               {isHi ? (
                 <>
                   आपका अपना बाजार,{' '}
