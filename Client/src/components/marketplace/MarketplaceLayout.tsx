@@ -175,11 +175,16 @@ export const MarketplaceLayout: React.FC = () => {
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileMenuOpen(false);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [mobileMenuOpen]);
 
   // Role-based notifications are handled by NotificationContext / NotificationBell
@@ -936,7 +941,7 @@ export const MarketplaceLayout: React.FC = () => {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full overflow-x-clip pb-20 md:pb-0">
+      <main className="flex-1 w-full overflow-x-clip pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-0">
         <Outlet />
       </main>
 

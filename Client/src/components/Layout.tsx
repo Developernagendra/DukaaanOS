@@ -17,6 +17,16 @@ export const Layout: React.FC = () => {
     setIsMobileNavOpen(false);
   }, [location.pathname]);
 
+  // Lock background document scrolling while mobile sidebar drawer is open
+  React.useEffect(() => {
+    if (!isMobileNavOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [isMobileNavOpen]);
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
@@ -50,7 +60,7 @@ export const Layout: React.FC = () => {
         onToggleCollapse={() => setIsCollapsed((prev) => !prev)}
       />
 
-      <div className="flex flex-1 relative overflow-hidden">
+      <div className={`flex flex-1 relative ${isPos ? 'overflow-hidden' : 'overflow-x-clip'}`}>
         {/* Responsive Deep Navy Sidebar */}
         <Sidebar
           isMobileOpen={isMobileNavOpen}
@@ -64,7 +74,7 @@ export const Layout: React.FC = () => {
           className={`flex-1 w-full min-w-0 ${
             isPos
               ? 'overflow-hidden'
-              : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto overflow-y-auto pb-24 md:pb-8'
+              : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8'
           }`}
         >
           <Outlet />

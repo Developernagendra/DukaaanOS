@@ -82,10 +82,10 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({ onToggleMobile
           </button>
 
           <div className="min-w-0">
-            <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-[#64748B] uppercase tracking-wider">
-              <span>DukaanOS Admin</span>
-              <span>/</span>
-              <span className="text-[#059669] font-bold">{pageInfo.section}</span>
+            <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-[#64748B] uppercase tracking-wider truncate">
+              <span className="shrink-0">DukaanOS Admin</span>
+              <span className="shrink-0">/</span>
+              <span className="text-[#059669] font-bold truncate">{pageInfo.section}</span>
             </div>
             <h1 className="text-lg sm:text-xl font-extrabold text-[#1E293B] tracking-tight truncate">
               {pageInfo.title}
@@ -94,7 +94,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({ onToggleMobile
         </div>
 
         {/* Center: Global Search */}
-        <div className="hidden md:flex flex-1 max-w-md mx-4">
+        <div className="hidden lg:flex flex-1 max-w-md mx-4">
           <form onSubmit={handleSearchSubmit} className="relative w-full">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input

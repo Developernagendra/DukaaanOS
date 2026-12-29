@@ -287,7 +287,7 @@ export const FounderLayout: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0">
         <DashboardHeader onToggleMobileMenu={() => setMobileMenuOpen(true)} />
 
-        <main className="flex-1 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto pb-24 md:pb-8 overflow-x-clip">
+        <main className="flex-1 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8 overflow-x-clip">
           <Outlet />
         </main>
       </div>
