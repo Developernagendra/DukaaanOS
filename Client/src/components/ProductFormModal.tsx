@@ -416,7 +416,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200/80 rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white border border-slate-200/80 rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
@@ -659,7 +659,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         className="border border-slate-200 hover:border-emerald-500 rounded-xl p-2 text-left bg-slate-50 hover:bg-emerald-50/40 transition-colors"
                       >
                         <div className="aspect-square bg-white rounded-lg overflow-hidden mb-1.5 flex items-center justify-center">
-                          <img src={resolveMediaUrl(lib.imageUrl) || ''} alt={lib.title} className="w-full h-full object-contain p-1" />
+                          <img src={resolveMediaUrl(lib.imageUrl) || ''} alt={lib.title} loading="lazy" decoding="async" className="w-full h-full object-contain p-1" />
                         </div>
                         <p className="text-[11px] font-bold text-slate-800 truncate">{lib.title}</p>
                         <p className="text-[10px] text-slate-500 truncate">{lib.category}</p>

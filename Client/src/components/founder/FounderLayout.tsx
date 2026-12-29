@@ -123,13 +123,13 @@ export const FounderLayout: React.FC = () => {
 
       {/* Deep Forest Emerald Collapsible Sidebar */}
       <aside
-        className={`fixed md:sticky top-0 h-[100dvh] md:h-screen bg-gradient-to-b from-[#064E3B] via-[#064E3B] to-[#022C22] border-r border-emerald-800/60 flex flex-col justify-between z-[60] md:z-40 transition-all duration-300 ease-in-out shrink-0 ${
+        className={`fixed md:sticky top-0 h-[100dvh] md:h-[100dvh] bg-gradient-to-b from-[#064E3B] via-[#064E3B] to-[#022C22] border-r border-emerald-800/60 flex flex-col justify-between z-[60] md:z-40 transition-all duration-300 ease-in-out shrink-0 ${
           isCollapsed ? 'md:w-20' : 'md:w-64'
         } ${
           mobileMenuOpen ? 'w-64 max-w-[85vw] translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
         }`}
       >
-        <div className="flex flex-col flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="flex flex-col flex-1 overflow-y-auto overscroll-contain overflow-x-hidden">
           {/* Top Logo & Admin Panel Badge */}
           <div className="p-4 border-b border-emerald-800/60 flex items-center justify-between">
             <div className={`flex items-center gap-3 overflow-hidden ${isCollapsed ? 'md:justify-center w-full' : ''}`}>

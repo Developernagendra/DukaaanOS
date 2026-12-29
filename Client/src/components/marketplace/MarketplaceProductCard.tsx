@@ -397,7 +397,7 @@ export const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = ({
 
             <div className="aspect-[4/3] rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-center overflow-hidden p-4 border border-slate-100 dark:border-slate-700">
               {resolvedImg ? (
-                <img src={resolvedImg} alt={product.name} className="w-full h-full object-contain" />
+                <img src={resolvedImg} alt={product.name} loading="lazy" decoding="async" className="w-full h-full object-contain" />
               ) : (
                 <Package className="w-12 h-12 text-slate-400" />
               )}

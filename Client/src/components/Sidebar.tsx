@@ -164,7 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           fixed inset-y-0 left-0 z-[60] md:static md:z-auto
           ${isCollapsed ? 'md:w-[76px]' : 'md:w-[258px]'}
           w-[272px] max-w-[85vw] bg-gradient-to-b from-[#064E3B] via-[#064E3B] to-[#022C22] border-r border-emerald-800/60 text-emerald-50
-          flex flex-col flex-shrink-0 h-[100dvh] md:h-auto md:min-h-[calc(100vh-4rem)]
+          flex flex-col flex-shrink-0 h-[100dvh] md:h-auto md:min-h-[calc(100dvh-4rem)]
           transform transition-all duration-200 ease-in-out select-none
           ${isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'}
         `}
@@ -228,7 +228,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
 
         {/* Navigation Grouped List */}
-        <div className="flex-1 overflow-y-auto px-2.5 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-2.5 py-4 space-y-4">
           {navGroups.map((group, groupIdx) => {
             const visibleItems = group.items.filter((item) => hasPermission(activeRole, item.perm));
             if (visibleItems.length === 0) return null;
@@ -247,6 +247,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <NavLink
                       key={item.to}
                       to={item.to}
+                      onClick={onCloseMobile}
                       title={isCollapsed ? item.label : undefined}
                       className={({ isActive }) =>
                         `flex items-center rounded-xl text-xs font-semibold transition-all duration-150 group relative min-h-[44px] md:min-h-0 ${

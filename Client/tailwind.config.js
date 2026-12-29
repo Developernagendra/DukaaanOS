@@ -93,11 +93,15 @@ export default {
         },
       },
       boxShadow: {
+        'xs': '0 1px 2px 0 rgba(15, 23, 42, 0.05)',
         'subtle': '0 1px 2px 0 rgba(21, 27, 53, 0.05)',
         'card': '0 1px 3px 0 rgba(21, 27, 53, 0.04), 0 1px 2px -1px rgba(21, 27, 53, 0.02)',
         'dropdown': '0 10px 25px -5px rgba(21, 27, 53, 0.1), 0 8px 10px -6px rgba(21, 27, 53, 0.05)',
         'modal': '0 20px 35px -10px rgba(21, 27, 53, 0.2), 0 10px 10px -5px rgba(21, 27, 53, 0.04)',
         'focus-electric': '0 0 0 3px rgba(98, 91, 246, 0.25)',
+      },
+      backdropBlur: {
+        'xs': '2px',
       },
       borderRadius: {
         'xl': '0.75rem',

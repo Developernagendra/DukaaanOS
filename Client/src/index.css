@@ -49,6 +49,20 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Eliminate tap delay and ensure smooth touch scrolling on mobile */
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  /* Prevent accidental iOS zoom on focused inputs */
+  @media (max-width: 767px) {
+    .saas-input {
+      font-size: 16px;
+    }
+  }
+
   /* Refined, ultra-thin scrollbar */
   ::-webkit-scrollbar {
     width: 6px;

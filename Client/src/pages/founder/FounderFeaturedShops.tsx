@@ -249,7 +249,7 @@ export const FounderFeaturedShops: React.FC = () => {
 
                   <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden flex items-center justify-center shrink-0 font-extrabold text-emerald-700">
                     {logo ? (
-                      <img src={logo} alt={shop.name} className="w-full h-full object-cover" />
+                      <img src={logo} alt={shop.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                     ) : (
                       shop.name.slice(0, 1).toUpperCase()
                     )}
@@ -413,7 +413,7 @@ export const FounderFeaturedShops: React.FC = () => {
                         <div className="flex items-center gap-2.5">
                           <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-700 font-extrabold flex items-center justify-center overflow-hidden shrink-0">
                             {logo ? (
-                              <img src={logo} alt={shop.name} className="w-full h-full object-cover" />
+                              <img src={logo} alt={shop.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                             ) : (
                               shop.name.slice(0, 1).toUpperCase()
                             )}

@@ -451,7 +451,7 @@ export const FounderModeration: React.FC = () => {
                         <div className="flex items-center gap-2.5">
                           <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 font-extrabold flex items-center justify-center overflow-hidden shrink-0">
                             {s.logoUrl ? (
-                              <img src={resolveMediaUrl(s.logoUrl) || ''} alt={s.name} className="w-full h-full object-cover" />
+                              <img src={resolveMediaUrl(s.logoUrl) || ''} alt={s.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                             ) : (
                               <Store className="w-4 h-4" />
                             )}
@@ -582,7 +582,7 @@ export const FounderModeration: React.FC = () => {
                         <div className="flex items-center gap-2.5">
                           <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center overflow-hidden shrink-0">
                             {p.imageUrl ? (
-                              <img src={resolveMediaUrl(p.imageUrl) || ''} alt={p.name} className="w-full h-full object-contain" />
+                              <img src={resolveMediaUrl(p.imageUrl) || ''} alt={p.name} loading="lazy" decoding="async" className="w-full h-full object-contain" />
                             ) : (
                               <Package className="w-4 h-4 text-slate-400" />
                             )}
@@ -740,7 +740,7 @@ export const FounderModeration: React.FC = () => {
             {catalogImages.map((img) => (
               <div key={img.id} className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
                 <div className="aspect-square bg-slate-50 flex items-center justify-center p-2">
-                  <img src={resolveMediaUrl(img.imageUrl) || ''} alt={img.title} className="w-full h-full object-contain" />
+                  <img src={resolveMediaUrl(img.imageUrl) || ''} alt={img.title} loading="lazy" decoding="async" className="w-full h-full object-contain" />
                 </div>
                 <div className="p-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">

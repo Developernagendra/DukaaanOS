@@ -642,7 +642,7 @@ export const ShopOrders: React.FC = () => {
                         <div key={`${it.productId}-${it.variantId || idx}`} className="flex items-center gap-2.5 text-xs">
                           <div className="w-10 h-10 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 overflow-hidden">
                             {imgSrc ? (
-                              <img src={imgSrc} alt={it.productName} className="w-full h-full object-contain p-0.5" />
+                              <img src={imgSrc} alt={it.productName} loading="lazy" decoding="async" className="w-full h-full object-contain p-0.5" />
                             ) : (
                               <Package className="w-4 h-4 text-slate-400" />
                             )}
@@ -767,7 +767,7 @@ export const ShopOrders: React.FC = () => {
                     <div key={`${it.productId}-${it.variantId || idx}`} className="flex items-center gap-3 p-2 rounded-xl border border-slate-100 dark:border-slate-800">
                       <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 overflow-hidden">
                         {imgSrc ? (
-                          <img src={imgSrc} alt={it.productName} className="w-full h-full object-contain p-0.5" />
+                          <img src={imgSrc} alt={it.productName} loading="lazy" decoding="async" className="w-full h-full object-contain p-0.5" />
                         ) : (
                           <Package className="w-4 h-4 text-slate-400" />
                         )}
