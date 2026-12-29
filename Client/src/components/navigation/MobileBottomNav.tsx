@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   Home,
   Receipt,
@@ -180,6 +180,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
     if (to !== currentFull) {
       navigate(to);
     }
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   // Close More sheet on Escape key
@@ -251,35 +252,25 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
 
   return (
     <>
-      {/* MORE BOTTOM SHEET DRAWER */}
-      <AnimatePresence initial={false}>
-        {moreOpen && moreItems.length > 0 && (
-          <motion.div
-            key="more-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0, pointerEvents: 'none' }}
-            transition={{ duration: 0.16 }}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMoreOpen(false);
-            }}
-            className="md:hidden fixed inset-0 z-[60] bg-slate-950/50 backdrop-blur-[2px]"
+      {/* MORE BOTTOM SHEET DRAWER (unmounts immediately on close — zero ghost overlay) */}
+      {moreOpen && moreItems.length > 0 && (
+        <div
+          className="md:hidden fixed inset-0 z-[60] flex flex-col justify-end"
+          onClick={(e) => {
+            e.stopPropagation();
+            setMoreOpen(false);
+          }}
+        >
+          <div
+            className="absolute inset-0 bg-slate-950/50 backdrop-blur-[2px]"
             aria-hidden="true"
           />
-        )}
-        {moreOpen && moreItems.length > 0 && (
-          <motion.div
-            key="more-sheet"
+          <div
             role="dialog"
             aria-modal="true"
             aria-label={moreTitle}
-            initial={{ opacity: 0, y: 40 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 40, pointerEvents: 'none' }}
-            transition={{ duration: 0.18, ease: 'easeOut' }}
             onClick={(e) => e.stopPropagation()}
-            className="md:hidden fixed inset-x-0 bottom-0 z-[61] rounded-t-3xl bg-white dark:bg-slate-900 border-t border-emerald-100 dark:border-slate-800 shadow-[0_-16px_45px_rgba(6,95,70,0.18)] max-h-[82dvh] flex flex-col pb-[max(1rem,env(safe-area-inset-bottom))]"
+            className="relative z-[61] inset-x-0 rounded-t-3xl bg-white dark:bg-slate-900 border-t border-emerald-100 dark:border-slate-800 shadow-[0_-16px_45px_rgba(6,95,70,0.18)] max-h-[82dvh] flex flex-col pb-[max(1rem,env(safe-area-inset-bottom))] animate-in fade-in duration-150"
           >
             {/* Drag Handle & Sheet Title */}
             <div className="px-5 pt-3 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
@@ -311,9 +302,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
                 const active = isMoreItemActive(item.to);
                 return (
                   <button
-                    key={item.to + item.label}
+                    key={item.to}
                     type="button"
                     data-module-route={item.to}
+                    aria-label={`Open ${item.label}`}
                     onClick={(e) => handleModuleSelect(e, item.to)}
                     className={`w-full text-left flex items-start gap-3 p-3 rounded-2xl border transition-all active:scale-[0.98] ${
                       active
@@ -342,9 +334,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
                 );
               })}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      )}
 
       {/* FIXED MOBILE BOTTOM NAVIGATION BAR */}
       <nav
