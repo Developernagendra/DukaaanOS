@@ -101,6 +101,11 @@ export const App: React.FC = () => {
                       <Routes>
                       {/* Public SaaS Homepage */}
                       <Route path="/" element={<LandingPage />} />
+                      <Route path="/features" element={<Navigate to="/#features" replace />} />
+                      <Route path="/how-it-works" element={<Navigate to="/#how-it-works" replace />} />
+                      <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
+                      <Route path="/faq" element={<Navigate to="/#faq" replace />} />
+                      <Route path="/contact" element={<Navigate to="/marketplace/support" replace />} />
 
                       {/* Public Auth & Status Pages */}
                       <Route path="/login" element={<Login />} />

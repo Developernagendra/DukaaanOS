@@ -18,7 +18,7 @@ export const mobileLoginSchema = z.object({
     .optional()
     .or(z.literal(''))
     .transform((val) => normalizeEmail(val))
-    .pipe(z.string().email('Please enter a valid email address').optional().or(z.literal(''))),
+    .pipe(z.string().email('Please enter a valid email address').or(z.literal(''))),
   securityPin: z
     .string()
     .trim()

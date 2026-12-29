@@ -107,7 +107,7 @@ async function ensureMsg91Initialized(widgetId: string, tokenAuth: string): Prom
 
   // Clear previous captcha contents only when mounting onto a fresh container node
   if (containerEl && initializedContainerEl !== containerEl) {
-    containerEl.innerHTML = '';
+    containerEl.replaceChildren();
   }
 
   await new Promise<void>((resolve, reject) => {

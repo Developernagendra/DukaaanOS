@@ -57,9 +57,9 @@ export async function createPurchase(req: Request, res: Response) {
     if (!parsed.success) {
       return sendError(
         res,
-        parsed.error.errors[0]?.message || 'Validation error',
+        parsed.error.issues[0]?.message || 'Validation error',
         400,
-        { errors: parsed.error.errors }
+        { errors: parsed.error.issues }
       );
     }
 
@@ -89,9 +89,9 @@ export async function recordPurchasePayment(req: Request, res: Response) {
     if (!parsed.success) {
       return sendError(
         res,
-        parsed.error.errors[0]?.message || 'Validation error',
+        parsed.error.issues[0]?.message || 'Validation error',
         400,
-        { errors: parsed.error.errors }
+        { errors: parsed.error.issues }
       );
     }
 
@@ -121,9 +121,9 @@ export async function cancelPurchase(req: Request, res: Response) {
     if (!parsed.success) {
       return sendError(
         res,
-        parsed.error.errors[0]?.message || 'Validation error',
+        parsed.error.issues[0]?.message || 'Validation error',
         400,
-        { errors: parsed.error.errors }
+        { errors: parsed.error.issues }
       );
     }
 
@@ -144,9 +144,9 @@ export async function receivePurchase(req: Request, res: Response) {
     if (!parsed.success) {
       return sendError(
         res,
-        parsed.error.errors[0]?.message || 'Validation error',
+        parsed.error.issues[0]?.message || 'Validation error',
         400,
-        { errors: parsed.error.errors }
+        { errors: parsed.error.issues }
       );
     }
 
@@ -167,9 +167,9 @@ export async function returnPurchase(req: Request, res: Response) {
     if (!parsed.success) {
       return sendError(
         res,
-        parsed.error.errors[0]?.message || 'Validation error',
+        parsed.error.issues[0]?.message || 'Validation error',
         400,
-        { errors: parsed.error.errors }
+        { errors: parsed.error.issues }
       );
     }
 

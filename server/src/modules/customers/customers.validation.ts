@@ -11,7 +11,6 @@ export const phoneSchema = z
     z
       .string()
       .regex(/^[6-9]\d{9}$/, 'Must be a valid 10-digit Indian mobile number')
-      .optional()
       .or(z.literal(''))
   )
   .transform((val) => (val ? val : null));

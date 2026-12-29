@@ -82,7 +82,7 @@ export const updateShopSchema = z.object({
 });
 
 export const updateShopStatusSchema = z.object({
-  isOpen: z.boolean({ required_error: 'isOpen boolean is required' }),
+  isOpen: z.boolean({ error: 'isOpen boolean is required' }),
 });
 
 export const addStaffSchema = z.object({

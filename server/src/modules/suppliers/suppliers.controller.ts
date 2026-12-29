@@ -69,9 +69,9 @@ export async function createSupplier(req: Request, res: Response) {
     if (!parsed.success) {
       return sendError(
         res,
-        parsed.error.errors[0]?.message || 'Validation error',
+        parsed.error.issues[0]?.message || 'Validation error',
         400,
-        { errors: parsed.error.errors }
+        { errors: parsed.error.issues }
       );
     }
 
@@ -91,9 +91,9 @@ export async function updateSupplier(req: Request, res: Response) {
     if (!parsed.success) {
       return sendError(
         res,
-        parsed.error.errors[0]?.message || 'Validation error',
+        parsed.error.issues[0]?.message || 'Validation error',
         400,
-        { errors: parsed.error.errors }
+        { errors: parsed.error.issues }
       );
     }
 
@@ -118,9 +118,9 @@ export async function recordSupplierPayment(req: Request, res: Response) {
     if (!parsed.success) {
       return sendError(
         res,
-        parsed.error.errors[0]?.message || 'Validation error',
+        parsed.error.issues[0]?.message || 'Validation error',
         400,
-        { errors: parsed.error.errors }
+        { errors: parsed.error.issues }
       );
     }
 
@@ -171,9 +171,9 @@ export async function createSupplierAdjustment(req: Request, res: Response) {
     if (!parsed.success) {
       return sendError(
         res,
-        parsed.error.errors[0]?.message || 'Validation error',
+        parsed.error.issues[0]?.message || 'Validation error',
         400,
-        { errors: parsed.error.errors }
+        { errors: parsed.error.issues }
       );
     }
 

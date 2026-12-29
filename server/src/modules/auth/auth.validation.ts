@@ -25,7 +25,6 @@ export const registerSchema = z.object({
       z
         .string()
         .regex(/^[6-9]\d{9}$/, 'Please provide a valid 10-digit Indian mobile number')
-        .optional()
         .or(z.literal(''))
     ),
   email: z
@@ -37,7 +36,6 @@ export const registerSchema = z.object({
       z
         .string()
         .email('Please provide a valid email address')
-        .optional()
         .or(z.literal(''))
     ),
   password: z.string().min(6, 'Password must be at least 6 characters'),

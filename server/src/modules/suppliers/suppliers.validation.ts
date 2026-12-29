@@ -11,7 +11,6 @@ export const indianPhoneSchema = z
     z
       .string()
       .regex(/^[6-9]\d{9}$/, 'Must be a valid 10-digit Indian mobile number')
-      .optional()
       .or(z.literal(''))
   )
   .transform((val) => (val ? val : null));
@@ -26,7 +25,6 @@ export const gstinSchema = z
     z
       .string()
       .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid GSTIN format (e.g. 27AAAAA0000A1Z5)')
-      .optional()
       .or(z.literal(''))
   )
   .transform((val) => (val ? val : null));
