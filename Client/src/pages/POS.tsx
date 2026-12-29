@@ -1044,7 +1044,7 @@ export const POS: React.FC = () => {
   const invoiceNumberPreview = `#${activeShop?.invoicePrefix || 'INV-'}${activeShop?.nextInvoiceNumber || 1}`;
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-4rem-4.25rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)] overflow-hidden bg-slate-100/70 font-sans">
+    <div className="flex flex-col h-[calc(100dvh-4rem)] overflow-hidden bg-slate-100/70 font-sans">
       {/* 1. PROFESSIONAL POS TOP HEADER BAR */}
       <header className="h-12 sm:h-14 bg-slate-900 text-white px-2.5 sm:px-4 flex items-center justify-between gap-2 border-b border-slate-800 flex-shrink-0 z-20 shadow-md">
         {/* Left: Shop Name & Cashier info */}
@@ -1421,7 +1421,7 @@ export const POS: React.FC = () => {
           </div>
 
           {/* Product Cards Grid */}
-          <div className="flex-1 overflow-y-auto p-2.5 sm:p-4 bg-slate-50">
+          <div className="flex-1 overflow-y-auto p-2.5 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-4 bg-slate-50">
             {catalogError ? (
               <div className="py-12 px-4 text-center space-y-3">
                 <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" />
@@ -2052,8 +2052,8 @@ export const POS: React.FC = () => {
         </div>
       </div>
 
-      {/* MOBILE STICKY BOTTOM CART BAR (sits cleanly above MobileBottomNav) */}
-      <div className="lg:hidden bg-slate-900 text-white px-3 sm:px-4 py-2.5 border-t border-slate-800 flex items-center justify-between gap-2 shadow-xl z-20 flex-shrink-0">
+      {/* MOBILE FIXED BOTTOM BILLING CART BAR */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-slate-900 text-white px-3 sm:px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-slate-800 flex items-center justify-between gap-2 shadow-[0_-8px_24px_rgba(15,23,42,0.28)] z-50">
         <div className="min-w-0">
           <span className="text-[11px] text-slate-300 block font-medium truncate">
             {t('pos.itemsInBasket', { count: cart.length, qty: totalCartUnits })}

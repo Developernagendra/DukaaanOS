@@ -81,8 +81,8 @@ export const Layout: React.FC = () => {
         </main>
       </div>
 
-      {/* Role-based Fixed Mobile Bottom Navigation */}
-      <MobileBottomNav role="SHOPKEEPER" />
+      {/* Role-based Fixed Mobile Bottom Navigation (hidden on POS so the Billing Cart Bar owns bottom: 0) */}
+      {!isPos && <MobileBottomNav role="SHOPKEEPER" />}
 
       {/* Persistent Swiggy-Style Incoming Order Alert Modal for Shopkeepers */}
       <IncomingOrderAlertModal />

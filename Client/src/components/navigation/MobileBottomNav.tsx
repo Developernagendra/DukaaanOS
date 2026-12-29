@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home,
@@ -142,15 +142,45 @@ interface MobileBottomNavProps {
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { activeRole } = useAuth();
   const { founderUser } = useFounderAuth();
   const { t } = useLanguage();
   const [moreOpen, setMoreOpen] = useState(false);
 
-  // Close More sheet automatically when navigating
+  // Close More sheet automatically whenever route, query, or hash changes
   useEffect(() => {
     setMoreOpen(false);
-  }, [location.pathname, location.hash]);
+  }, [location.pathname, location.search, location.hash]);
+
+  // Lock background scrolling while More sheet is open
+  useEffect(() => {
+    if (!moreOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [moreOpen]);
+
+  const isMoreItemActive = (to: string): boolean => {
+    if (to.startsWith('/#')) return false;
+    const [itemPath, itemSearch] = to.split('?');
+    if (itemSearch) {
+      return location.pathname === itemPath && location.search === `?${itemSearch}`;
+    }
+    return location.pathname === itemPath || location.pathname.startsWith(`${itemPath}/`);
+  };
+
+  const handleModuleSelect = (e: React.MouseEvent<HTMLButtonElement>, to: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMoreOpen(false);
+    const currentFull = `${location.pathname}${location.search}${location.hash}`;
+    if (to !== currentFull) {
+      navigate(to);
+    }
+  };
 
   // Close More sheet on Escape key
   useEffect(() => {
@@ -206,7 +236,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
   const isPathMatch = (tab: BottomNavTab): boolean => {
     if (tab.isMore) {
       if (role === 'CUSTOMER') return moreOpen;
-      return moreOpen || moreItems.some((m) => m.to !== '/#pricing' && location.pathname.startsWith(m.to));
+      return moreOpen || moreItems.some((m) => isMoreItemActive(m.to));
     }
     if (!tab.to) return false;
     if (role === 'CUSTOMER' && tab.key === 'home') {
@@ -222,87 +252,97 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
   return (
     <>
       {/* MORE BOTTOM SHEET DRAWER */}
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {moreOpen && moreItems.length > 0 && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMoreOpen(false)}
-              className="md:hidden fixed inset-0 z-[45] bg-slate-950/50 backdrop-blur-xs"
-              aria-hidden="true"
-            />
-
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-label={moreTitle}
-              initial={{ opacity: 0, y: 40 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 40 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-              className="md:hidden fixed inset-x-0 bottom-0 z-[48] rounded-t-3xl bg-white dark:bg-slate-900 border-t border-emerald-100 dark:border-slate-800 shadow-[0_-16px_45px_rgba(6,95,70,0.18)] max-h-[80vh] flex flex-col pb-[max(5.25rem,calc(env(safe-area-inset-bottom)+4.75rem))]"
-            >
-              {/* Drag Handle & Sheet Title */}
-              <div className="px-5 pt-3 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <div>
-                  <div className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto mb-2 sm:hidden" />
-                  <h3 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
-                    {moreTitle}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Quick access to all DukaanOS modules
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMoreOpen(false)}
-                  className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  aria-label="Close menu"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+          <motion.div
+            key="more-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, pointerEvents: 'none' }}
+            transition={{ duration: 0.16 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMoreOpen(false);
+            }}
+            className="md:hidden fixed inset-0 z-[60] bg-slate-950/50 backdrop-blur-[2px]"
+            aria-hidden="true"
+          />
+        )}
+        {moreOpen && moreItems.length > 0 && (
+          <motion.div
+            key="more-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label={moreTitle}
+            initial={{ opacity: 0, y: 40 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 40, pointerEvents: 'none' }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            onClick={(e) => e.stopPropagation()}
+            className="md:hidden fixed inset-x-0 bottom-0 z-[61] rounded-t-3xl bg-white dark:bg-slate-900 border-t border-emerald-100 dark:border-slate-800 shadow-[0_-16px_45px_rgba(6,95,70,0.18)] max-h-[82dvh] flex flex-col pb-[max(1rem,env(safe-area-inset-bottom))]"
+          >
+            {/* Drag Handle & Sheet Title */}
+            <div className="px-5 pt-3 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <div>
+                <div className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto mb-2 sm:hidden" />
+                <h3 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
+                  {moreTitle}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Quick access to all DukaanOS modules
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMoreOpen(false);
+                }}
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close menu"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-              <div className="overflow-y-auto p-4 grid grid-cols-2 gap-2.5">
-                {moreItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = item.to !== '/#pricing' && location.pathname.startsWith(item.to);
-                  return (
-                    <Link
-                      key={item.to + item.label}
-                      to={item.to}
-                      onClick={() => setMoreOpen(false)}
-                      className={`flex items-start gap-3 p-3 rounded-2xl border transition-all ${
+            <div className="overflow-y-auto overscroll-contain p-4 grid grid-cols-2 gap-2.5">
+              {moreItems.map((item) => {
+                const Icon = item.icon;
+                const active = isMoreItemActive(item.to);
+                return (
+                  <button
+                    key={item.to + item.label}
+                    type="button"
+                    data-module-route={item.to}
+                    onClick={(e) => handleModuleSelect(e, item.to)}
+                    className={`w-full text-left flex items-start gap-3 p-3 rounded-2xl border transition-all active:scale-[0.98] ${
+                      active
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-slate-50/70 dark:bg-slate-800/70 border-slate-200/80 dark:border-slate-700 hover:border-emerald-200 hover:bg-emerald-50/40'
+                    }`}
+                  >
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                         active
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
-                          : 'bg-slate-50/70 dark:bg-slate-800/70 border-slate-200/80 dark:border-slate-700 hover:border-emerald-200 hover:bg-emerald-50/40'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-white dark:bg-slate-900 text-emerald-600 border border-emerald-100 dark:border-slate-700'
                       }`}
                     >
-                      <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                          active
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-white dark:bg-slate-900 text-emerald-600 border border-emerald-100 dark:border-slate-700'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                          {item.label}
-                        </p>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
-                          {item.subtitle}
-                        </p>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </>
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                        {item.label}
+                      </p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
@@ -358,7 +398,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setMoreOpen((v) => !v)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMoreOpen((v) => !v);
+                  }}
                   aria-expanded={moreOpen}
                   aria-label="Open more modules"
                   className="focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-xl"
