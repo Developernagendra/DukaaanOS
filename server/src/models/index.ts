@@ -2465,13 +2465,13 @@ export const SmsDeliveryLogModel: Model<ISmsDeliveryLog> =
 // ==========================================
 // 26. MEDIA ASSET MODEL (TENANT-SCOPED UPLOADS)
 // ==========================================
-export type MediaFolder = 'shop-logos' | 'shop-covers' | 'products' | 'catalog';
+export type MediaFolder = 'shop-logos' | 'shop-covers' | 'products' | 'catalog' | 'support-attachments';
 export type MediaStorageProvider = 'cloudinary' | 'local';
 
 export interface IMediaAsset {
   _id: string;
   id: string;
-  shopId: string;
+  shopId?: string | null;
   uploadedByUserId: string;
   folder: MediaFolder;
   storageProvider: MediaStorageProvider;
@@ -2487,11 +2487,11 @@ export interface IMediaAsset {
 const MediaAssetSchema = new Schema<IMediaAsset>(
   {
     _id: { type: String, default: uuidv4 },
-    shopId: { type: String, ref: 'Shop', required: true, index: true },
+    shopId: { type: String, ref: 'Shop', default: null, index: true },
     uploadedByUserId: { type: String, ref: 'User', required: true },
     folder: {
       type: String,
-      enum: ['shop-logos', 'shop-covers', 'products', 'catalog'],
+      enum: ['shop-logos', 'shop-covers', 'products', 'catalog', 'support-attachments'],
       required: true,
       index: true,
     },
@@ -2511,6 +2511,7 @@ const MediaAssetSchema = new Schema<IMediaAsset>(
 
 MediaAssetSchema.index({ shopId: 1, url: 1 });
 MediaAssetSchema.index({ shopId: 1, createdAt: -1 });
+MediaAssetSchema.index({ uploadedByUserId: 1, folder: 1, createdAt: -1 });
 
 export const MediaAssetModel: Model<IMediaAsset> =
   mongoose.models.MediaAsset || mongoose.model<IMediaAsset>('MediaAsset', MediaAssetSchema);

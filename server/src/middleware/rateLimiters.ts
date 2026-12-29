@@ -51,6 +51,22 @@ export const inventoryAdjustLimiter = rateLimit({
 });
 
 /**
+ * Support Ticket Attachment Upload Rate Limiter
+ * 15 uploads per 15 minutes per IP
+ */
+export const supportUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: isTest,
+  message: {
+    success: false,
+    message: 'Too many attachment uploads. Please wait a few minutes before trying again.',
+  },
+});
+
+/**
  * Large Dataset / CSV Export Rate Limiter (Denial of Service prevention)
  * 20 export requests per 15 minutes per IP
  */

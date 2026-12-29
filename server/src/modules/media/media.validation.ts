@@ -16,6 +16,12 @@ export const uploadMediaSchema = z.object({
   filename: z.string().max(160).optional(),
 });
 
+export const uploadSupportAttachmentSchema = z.object({
+  mimeType: z.enum(ALLOWED_MEDIA_MIME_TYPES),
+  dataBase64: z.string().min(16, 'Image data is required'),
+  filename: z.string().max(160).optional(),
+});
+
 export const deleteMediaSchema = z.object({
   url: z.string().min(1, 'Image URL is required').max(1000),
 });

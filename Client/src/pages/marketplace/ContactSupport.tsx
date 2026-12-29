@@ -40,7 +40,7 @@ import {
   getTicketCategoryLabel,
   getTicketStatusMeta,
 } from '../../config/support.js';
-import { resolveMediaUrl, uploadMediaAsset } from '../../utils/imageUtils.js';
+import { resolveMediaUrl, uploadSupportAttachment } from '../../utils/imageUtils.js';
 import { FloatingWhatsAppButton } from '../../components/ui/FloatingWhatsAppButton.js';
 
 interface CreatedTicketInfo {
@@ -488,7 +488,7 @@ export const ContactSupport: React.FC = () => {
       let attachmentUrl: string | null = null;
       let attachmentName: string | null = null;
       if (attachmentFile && user) {
-        const uploaded = await uploadMediaAsset(attachmentFile, 'products');
+        const uploaded = await uploadSupportAttachment(attachmentFile);
         attachmentUrl = uploaded.url;
         attachmentName = attachmentFile.name;
       }

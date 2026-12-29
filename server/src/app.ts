@@ -167,6 +167,7 @@ app.use('/api/', (req: Request, res: Response, next: NextFunction) => {
 });
 // Scoped higher body cap exclusively for compressed image uploads
 app.use('/api/v1/media/upload', express.json({ limit: '8mb' }));
+app.use('/api/v1/media/support-upload', express.json({ limit: '8mb' }));
 app.use(
   express.json({
     limit: '1mb',

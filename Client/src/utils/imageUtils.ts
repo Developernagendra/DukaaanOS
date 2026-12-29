@@ -161,6 +161,23 @@ export async function uploadMediaAsset(
   });
 }
 
+export async function uploadSupportAttachment(file: File): Promise<UploadedMediaResult> {
+  const compressed = await compressImageForUpload(file, {
+    maxWidth: 1600,
+    maxHeight: 1600,
+    quality: 0.85,
+  });
+
+  return apiRequest<UploadedMediaResult>('/media/support-upload', {
+    method: 'POST',
+    body: JSON.stringify({
+      mimeType: compressed.mimeType,
+      dataBase64: compressed.dataBase64,
+      filename: compressed.filename,
+    }),
+  });
+}
+
 export async function deleteMediaAsset(url?: string | null): Promise<void> {
   if (!url) return;
   const trimmed = url.trim();

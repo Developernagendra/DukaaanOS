@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import * as mediaService from './media.service.js';
-import { deleteMediaSchema, uploadMediaSchema } from './media.validation.js';
+import { deleteMediaSchema, uploadMediaSchema, uploadSupportAttachmentSchema } from './media.validation.js';
+import { ShopMemberModel } from '../../models/index.js';
 import { sendError, sendSuccess } from '../../utils/apiResponse.js';
 
 export async function getStorageStatus(_req: Request, res: Response) {
@@ -27,7 +28,78 @@ export async function uploadMedia(req: Request, res: Response) {
     const result = await mediaService.uploadShopMedia(shop.id, user.id, parsed.data);
     return sendSuccess(res, result, 'Image uploaded successfully', 201);
   } catch (error: any) {
-    return sendError(res, error.message || 'Image upload failed', 400);
+    const status = error instanceof mediaService.MediaStorageUnavailableError ? error.statusCode : 400;
+    return sendError(res, error.message || 'Image upload failed', status);
+  }
+}
+
+export async function uploadSupportAttachment(req: Request, res: Response) {
+  try {
+    const user = req.user!;
+
+    const parsed = uploadSupportAttachmentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(res, 'Invalid support attachment payload', 400, parsed.error.format());
+    }
+
+    // Only associate shopId if the caller explicitly supplies one AND is an active member
+    let verifiedShopId: string | null = null;
+    const headerShopId = typeof req.headers['x-shop-id'] === 'string' ? req.headers['x-shop-id'].trim() : '';
+    if (headerShopId) {
+      const membership = await ShopMemberModel.findOne({
+        shopId: headerShopId,
+        userId: user.id,
+        status: 'ACTIVE',
+      }).lean();
+      if (membership) {
+        verifiedShopId = headerShopId;
+      }
+    }
+
+    const result = await mediaService.uploadSupportAttachment(user.id, parsed.data, verifiedShopId);
+    return sendSuccess(res, result, 'Support attachment uploaded successfully', 201);
+  } catch (error: any) {
+    const status = error instanceof mediaService.MediaStorageUnavailableError ? error.statusCode : 400;
+    return sendError(res, error.message || 'Support attachment upload failed', status);
+  }
+}
+
+export async function getSupportAttachment(req: Request, res: Response) {
+  try {
+    const user = req.user!;
+    const assetId = String(req.params.assetId || '').trim();
+    if (!assetId) {
+      return sendError(res, 'Attachment ID is required', 400);
+    }
+
+    const result = await mediaService.getAuthorizedSupportAttachment(assetId, {
+      id: user.id,
+      isSuperAdmin: Boolean(user.isSuperAdmin),
+    });
+
+    if (result.status !== 200) {
+      return sendError(res, result.error, result.status);
+    }
+
+    if (result.filePath) {
+      res.setHeader('Content-Type', result.asset.mimeType);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      return res.sendFile(result.filePath);
+    }
+
+    return sendSuccess(
+      res,
+      {
+        id: result.asset._id,
+        url: result.asset.url,
+        folder: result.asset.folder,
+        mimeType: result.asset.mimeType,
+        bytes: result.asset.bytes,
+      },
+      'Support attachment retrieved'
+    );
+  } catch {
+    return sendError(res, 'Failed to load support attachment', 500);
   }
 }
 

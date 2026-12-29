@@ -30,6 +30,14 @@ export function getUploadsRootDir(): string {
   return path.resolve(process.cwd(), 'uploads');
 }
 
+export class MediaStorageUnavailableError extends Error {
+  statusCode = 503;
+  constructor(message = 'Cloud image storage is currently unavailable. Please try again later.') {
+    super(message);
+    this.name = 'MediaStorageUnavailableError';
+  }
+}
+
 export function isCloudinaryConfigured(): boolean {
   return Boolean(
     process.env.CLOUDINARY_CLOUD_NAME?.trim() &&
@@ -180,6 +188,8 @@ export async function uploadShopMedia(
     publicId = cloudRes.publicId;
     bytes = cloudRes.bytes;
     storageProvider = 'cloudinary';
+  } else if (process.env.NODE_ENV === 'production') {
+    throw new MediaStorageUnavailableError();
   } else {
     const safeShopId = shopId.replace(/[^a-zA-Z0-9_-]/g, '');
     const relativeDir = path.join('shops', safeShopId, input.folder);
@@ -226,6 +236,171 @@ export async function uploadShopMedia(
     mimeType: asset.mimeType,
     bytes: asset.bytes,
   };
+}
+
+async function uploadSupportToCloudinary(
+  buffer: Buffer,
+  mimeType: string,
+  userId: string,
+  assetId: string
+): Promise<{ url: string; publicId: string; bytes: number }> {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME!.trim();
+  const apiKey = process.env.CLOUDINARY_API_KEY!.trim();
+  const apiSecret = process.env.CLOUDINARY_API_SECRET!.trim();
+  const rootFolder = (process.env.CLOUDINARY_FOLDER || 'dukaanos').trim().replace(/^\/+|\/+$/g, '');
+
+  const cloudFolder = `${rootFolder}/support-attachments/${userId}`;
+  const timestamp = Math.floor(Date.now() / 1000);
+  const publicId = assetId;
+
+  const paramsToSign = `folder=${cloudFolder}&public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
+  const signature = crypto.createHash('sha1').update(paramsToSign).digest('hex');
+
+  const form = new FormData();
+  const ext = MIME_TO_EXT[mimeType] || 'webp';
+  form.append('file', new Blob([new Uint8Array(buffer)], { type: mimeType }), `${assetId}.${ext}`);
+  form.append('api_key', apiKey);
+  form.append('timestamp', String(timestamp));
+  form.append('folder', cloudFolder);
+  form.append('public_id', publicId);
+  form.append('signature', signature);
+
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
+    method: 'POST',
+    body: form,
+  });
+
+  const payload = (await response.json().catch(() => ({}))) as any;
+  if (!response.ok || !payload?.secure_url) {
+    throw new Error('Cloud support attachment upload failed.');
+  }
+
+  return {
+    url: payload.secure_url,
+    publicId: payload.public_id || `${cloudFolder}/${publicId}`,
+    bytes: Number(payload.bytes || buffer.length),
+  };
+}
+
+export async function uploadSupportAttachment(
+  userId: string,
+  input: {
+    mimeType: string;
+    dataBase64: string;
+    filename?: string;
+  },
+  shopId?: string | null
+) {
+  const ext = MIME_TO_EXT[input.mimeType];
+  if (!ext) {
+    throw new Error('Unsupported image format. Please upload JPEG, PNG, WebP, or AVIF images.');
+  }
+
+  const rawBase64 = stripDataUrlPrefix(input.dataBase64);
+  if (!rawBase64 || !/^[A-Za-z0-9+/=]+$/.test(rawBase64)) {
+    throw new Error('Invalid base64 image payload.');
+  }
+
+  const buffer = Buffer.from(rawBase64, 'base64');
+  if (buffer.length === 0) {
+    throw new Error('Uploaded image file is empty.');
+  }
+  if (buffer.length > MAX_UPLOAD_BYTES) {
+    throw new Error('Image exceeds the 5 MB upload limit after compression. Please choose a smaller image.');
+  }
+  if (!hasValidImageMagicBytes(buffer, input.mimeType)) {
+    throw new Error('Uploaded file content does not match a valid image header.');
+  }
+
+  const assetId = uuidv4();
+  let url: string;
+  let publicId: string;
+  let bytes = buffer.length;
+  let storageProvider: 'cloudinary' | 'local' = 'local';
+
+  if (isCloudinaryConfigured()) {
+    const cloudRes = await uploadSupportToCloudinary(buffer, input.mimeType, userId, assetId);
+    url = cloudRes.url;
+    publicId = cloudRes.publicId;
+    bytes = cloudRes.bytes;
+    storageProvider = 'cloudinary';
+  } else if (process.env.NODE_ENV === 'production') {
+    throw new MediaStorageUnavailableError();
+  } else {
+    const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const relativeDir = path.join('support-attachments', safeUserId);
+    const fullDir = path.join(getUploadsRootDir(), relativeDir);
+    await fs.promises.mkdir(fullDir, { recursive: true });
+
+    const storedFilename = `${assetId}.${ext}`;
+    const fullPath = path.join(fullDir, storedFilename);
+    await fs.promises.writeFile(fullPath, buffer);
+
+    publicId = `${relativeDir}/${storedFilename}`;
+    url = `/api/v1/media/support-attachments/${assetId}`;
+    storageProvider = 'local';
+  }
+
+  const asset = await MediaAssetModel.create({
+    _id: assetId,
+    shopId: shopId || null,
+    uploadedByUserId: userId,
+    folder: 'support-attachments',
+    storageProvider,
+    publicId,
+    url,
+    mimeType: input.mimeType,
+    bytes,
+    originalFilename: input.filename ? input.filename.slice(0, 160) : null,
+  });
+
+  await AuditLogModel.create({
+    _id: uuidv4(),
+    shopId: shopId || null,
+    userId,
+    action: 'SUPPORT_ATTACHMENT_UPLOADED',
+    entity: 'MediaAsset',
+    entityId: asset.id,
+    details: { folder: 'support-attachments', storageProvider, bytes },
+  });
+
+  return {
+    id: asset.id,
+    url: asset.url,
+    folder: asset.folder,
+    storageProvider: asset.storageProvider,
+    mimeType: asset.mimeType,
+    bytes: asset.bytes,
+  };
+}
+
+export async function getAuthorizedSupportAttachment(
+  assetId: string,
+  requester: { id: string; isSuperAdmin?: boolean }
+) {
+  const asset = await MediaAssetModel.findOne({
+    _id: assetId,
+    folder: 'support-attachments',
+  }).lean();
+
+  if (!asset) {
+    return { status: 404 as const, error: 'Support attachment not found' };
+  }
+
+  if (!requester.isSuperAdmin && asset.uploadedByUserId !== requester.id) {
+    return { status: 403 as const, error: 'Access denied to this support attachment' };
+  }
+
+  if (asset.storageProvider === 'local') {
+    const uploadsRoot = getUploadsRootDir();
+    const targetPath = path.resolve(uploadsRoot, asset.publicId);
+    if (!targetPath.startsWith(uploadsRoot + path.sep)) {
+      return { status: 404 as const, error: 'Support attachment file not found' };
+    }
+    return { status: 200 as const, asset, filePath: targetPath };
+  }
+
+  return { status: 200 as const, asset, filePath: null };
 }
 
 export async function deleteShopMedia(shopId: string, userId: string, url: string) {
