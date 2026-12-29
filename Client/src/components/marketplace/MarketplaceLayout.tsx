@@ -26,6 +26,7 @@ import { useAuth } from '../../context/AuthContext.js';
 import { useTheme } from '../../context/ThemeContext.js';
 import { useCart } from '../../context/CartContext.js';
 import { useLanguage } from '../../context/LanguageContext.js';
+import { useAutoHideNav } from '../../hooks/useAutoHideNav.js';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher.js';
 import { NotificationBell } from '../notifications/NotificationBell.js';
 import { apiRequest } from '../../services/api.js';
@@ -198,11 +199,15 @@ export const MarketplaceLayout: React.FC = () => {
     setMobileMenuOpen(false);
   };
 
+  const isNavHidden = useAutoHideNav(mobileMenuOpen || mobileSearchOpen);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F7FB] dark:bg-slate-950 text-[#1A1F36] dark:text-slate-100">
       {/* Top Navbar */}
       <header
-        className={`sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b transition-all duration-200 ${
+        className={`sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b transition-[transform,box-shadow,border-color] duration-[260ms] ease-out will-change-transform md:translate-y-0 ${
+          isNavHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
+        } ${
           scrolled
             ? 'border-emerald-200/80 dark:border-slate-800 shadow-[0_8px_30px_-12px_rgba(6,95,70,0.16)]'
             : 'border-emerald-100/80 dark:border-slate-800 shadow-sm'

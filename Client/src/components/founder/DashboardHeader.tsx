@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useFounderAuth } from '../../context/FounderAuthContext.js';
 import { useLanguage } from '../../context/LanguageContext.js';
+import { useAutoHideNav } from '../../hooks/useAutoHideNav.js';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher.js';
 import { NotificationBell } from '../notifications/NotificationBell.js';
 
@@ -67,8 +68,14 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({ onToggleMobile
     navigate('/secure-admin-panel');
   };
 
+  const isNavHidden = useAutoHideNav(false);
+
   return (
-    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 shadow-[0_1px_6px_rgba(6,78,59,0.05)] transition-all">
+    <header
+      className={`sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 shadow-[0_1px_6px_rgba(6,78,59,0.05)] transition-transform duration-[260ms] ease-out will-change-transform md:translate-y-0 ${
+        isNavHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2 sm:gap-4">
         {/* Left: Mobile Menu + Breadcrumb & Title */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">

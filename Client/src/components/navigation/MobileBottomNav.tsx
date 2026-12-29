@@ -35,6 +35,7 @@ import {
 import { useAuth } from '../../context/AuthContext.js';
 import { useFounderAuth } from '../../context/FounderAuthContext.js';
 import { useLanguage } from '../../context/LanguageContext.js';
+import { useAutoHideNav } from '../../hooks/useAutoHideNav.js';
 
 export type MobileNavRole = 'SHOPKEEPER' | 'CUSTOMER' | 'ADMIN';
 
@@ -216,6 +217,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
     );
   };
 
+  const isNavHidden = useAutoHideNav(moreOpen);
+
   return (
     <>
       {/* MORE BOTTOM SHEET DRAWER */}
@@ -306,7 +309,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ role }) => {
       {/* FIXED MOBILE BOTTOM NAVIGATION BAR */}
       <nav
         aria-label={`${role.toLowerCase()} mobile navigation`}
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 rounded-t-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-emerald-100 dark:border-slate-800 shadow-[0_-8px_30px_-8px_rgba(6,95,70,0.14)] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        className={`md:hidden fixed bottom-0 inset-x-0 z-40 rounded-t-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-emerald-100 dark:border-slate-800 shadow-[0_-8px_30px_-8px_rgba(6,95,70,0.14)] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-transform duration-[260ms] ease-out will-change-transform ${
+          isNavHidden ? 'translate-y-full pointer-events-none' : 'translate-y-0'
+        }`}
       >
         <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
           {tabs.map((tab) => {

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.js';
 import { useLanguage } from '../context/LanguageContext.js';
+import { useAutoHideNav } from '../hooks/useAutoHideNav.js';
 import { useTheme } from '../context/ThemeContext.js';
 import { useToast } from '../context/ToastContext.js';
 import { useNotifications } from '../context/NotificationContext.js';
@@ -161,9 +162,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleMobileNav }) => {
     setQuickSearch('');
   };
 
+  const isNavHidden = useAutoHideNav(false);
+
   return (
     <header
-      className={`h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-40 select-none transition-all duration-200 ${
+      className={`h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-40 select-none transition-[transform,box-shadow,border-color] duration-[260ms] ease-out will-change-transform md:translate-y-0 ${
+        isNavHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
+      } ${
         scrolled
           ? 'border-emerald-200/80 dark:border-slate-800 shadow-[0_6px_24px_-12px_rgba(6,78,59,0.16)]'
           : 'border-slate-200/80 dark:border-slate-800'
