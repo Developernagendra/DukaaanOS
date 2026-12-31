@@ -5,3 +5,5 @@ export * from './EmptyState.js';
 export * from './SkeletonLoader.js';
 export * from './ConfirmModal.js';
 export * from './FloatingWhatsAppButton.js';
+export * from './PageHeader.js';
+export * from './StatCard.js';

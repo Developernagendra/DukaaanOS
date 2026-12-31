@@ -958,7 +958,7 @@ export const MarketplaceLayout: React.FC = () => {
       <MobileBottomNav role="CUSTOMER" />
 
       {/* Footer */}
-      <div className="mt-16">
+      <div className="mt-8 sm:mt-14">
         <Footer hasMobileBottomNav variant="purple" />
       </div>
     </div>

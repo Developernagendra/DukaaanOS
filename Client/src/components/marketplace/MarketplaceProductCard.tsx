@@ -205,7 +205,7 @@ export const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = ({
             }}
             aria-label={isHi ? 'जल्दी देखें' : 'Quick view'}
             title={isHi ? 'जल्दी देखें' : 'Quick View'}
-            className="absolute top-11 right-2 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-sm border bg-white/90 dark:bg-slate-900/90 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700 hover:text-emerald-700 hover:border-emerald-300 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all shadow-xs"
+            className="absolute top-11 right-1.5 sm:right-2 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center backdrop-blur-sm border bg-white/90 dark:bg-slate-900/90 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700 hover:text-emerald-700 hover:border-emerald-300 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all shadow-xs"
           >
             <Eye className="w-3.5 h-3.5" />
           </button>
@@ -214,7 +214,7 @@ export const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = ({
             type="button"
             onClick={handleToggleWishlist}
             aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-            className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-sm border transition-all ${
+            className={`absolute top-1.5 right-1.5 sm:top-2 sm:right-2 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center backdrop-blur-sm border transition-all ${
               wishlisted
                 ? 'bg-rose-500 text-white border-rose-500 shadow-sm'
                 : 'bg-white/90 dark:bg-slate-900/90 text-slate-500 border-slate-200/80 dark:border-slate-700 hover:text-rose-500 hover:border-rose-300'
@@ -375,7 +375,7 @@ export const MarketplaceProductCard: React.FC<MarketplaceProductCardProps> = ({
           onClick={() => setQuickViewOpen(false)}
         >
           <div
-            className="bg-white dark:bg-slate-900 border border-emerald-100 dark:border-slate-800 rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4"
+            className="bg-white dark:bg-slate-900 border border-emerald-100 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-4 sm:p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

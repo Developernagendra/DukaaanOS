@@ -92,6 +92,15 @@ export const MarketplaceProducts: React.FC = () => {
     fetchProducts(page);
   }, [page, inStockOnly, sort, category, searchParams]);
 
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [filtersOpen]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPage(1);
@@ -104,7 +113,6 @@ export const MarketplaceProducts: React.FC = () => {
     if (maxPrice) next.set('maxPrice', maxPrice);
     if (sort && sort !== 'featured') next.set('sort', sort);
     setSearchParams(next);
-    fetchProducts(1);
   };
 
   const reset = () => {
@@ -214,7 +222,7 @@ export const MarketplaceProducts: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 space-y-3.5 overflow-y-auto">
+            <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain">
               <div>
                 <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">City / Location</label>
                 <div className="relative">

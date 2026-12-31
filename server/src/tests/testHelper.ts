@@ -29,6 +29,8 @@ import {
   CouponModel,
   RefundRequestModel,
   NotificationModel,
+  AiConversationModel,
+  AiUsageMonthlyModel,
 } from '../models/index.js';
 
 export async function setupTestDB() {
@@ -70,6 +72,8 @@ export async function cleanTestDB() {
     CouponModel.deleteMany({}),
     RefundRequestModel.deleteMany({}),
     NotificationModel.deleteMany({}),
+    AiConversationModel.deleteMany({}),
+    AiUsageMonthlyModel.deleteMany({}),
   ]);
 }
 

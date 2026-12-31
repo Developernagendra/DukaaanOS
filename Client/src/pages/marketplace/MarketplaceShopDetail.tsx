@@ -215,7 +215,7 @@ export const MarketplaceShopDetail: React.FC = () => {
           {shop.bannerUrl && !coverBroken && (
             <>
               <img
-                src={resolveMediaUrl(shop.bannerUrl) || ''}
+                src={resolveMediaUrl(shop.bannerUrl, { width: 1280 }) || ''}
                 alt={`${shop.name} storefront banner`}
                 loading="lazy"
                 onError={() => setCoverBroken(true)}
@@ -229,10 +229,10 @@ export const MarketplaceShopDetail: React.FC = () => {
         <div className="p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5">
           <div className="flex items-start gap-3 sm:gap-4 min-w-0">
             {/* Shop Logo */}
-            <div className="-mt-10 sm:-mt-16 w-14 h-14 sm:w-22 sm:h-22 rounded-2xl bg-white dark:bg-slate-900 border-4 border-white dark:border-slate-900 shadow-xl flex items-center justify-center shrink-0 overflow-hidden relative z-10">
+            <div className="-mt-10 sm:-mt-16 w-14 h-14 sm:w-24 sm:h-24 rounded-2xl bg-white dark:bg-slate-900 border-4 border-white dark:border-slate-900 shadow-xl flex items-center justify-center shrink-0 overflow-hidden relative z-10">
               {shop.logoUrl && !logoBroken ? (
                 <img
-                  src={resolveMediaUrl(shop.logoUrl) || ''}
+                  src={resolveMediaUrl(shop.logoUrl, { width: 192 }) || ''}
                   alt={shop.name}
                   loading="lazy"
                   onError={() => setLogoBroken(true)}

@@ -26,6 +26,7 @@ import { founderRouter } from './modules/founder/founder.routes.js';
 import { marketplaceRouter } from './modules/marketplace/marketplace.routes.js';
 import { mediaRouter } from './modules/media/media.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
+import { aiAssistantRouter } from './modules/aiAssistant/aiAssistant.routes.js';
 import { listPlans as listPublicPlansController } from './modules/marketplace/marketplace.controller.js';
 
 export const app = express();
@@ -257,6 +258,7 @@ app.use('/api/v1/suppliers', suppliersRouter);
 app.use('/api/v1/purchases', purchasesRouter);
 app.use('/api/v1/expenses', expensesRouter);
 app.use('/api/v1/notifications', notificationsRouter);
+app.use('/api/v1/ai-assistant', aiAssistantRouter);
 app.use('/api/v1/reports', reportsRouter);
 app.use('/api/v1/staff', staffRouter);
 app.use('/api/v1/founder', founderRouter);

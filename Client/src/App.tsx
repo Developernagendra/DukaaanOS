@@ -47,6 +47,7 @@ const Payments = lazyNamed(() => import('./pages/Payments.js'), 'Payments');
 const Offers = lazyNamed(() => import('./pages/Offers.js'), 'Offers');
 const Subscription = lazyNamed(() => import('./pages/Subscription.js'), 'Subscription');
 const Reports = lazyNamed(() => import('./pages/Reports.js'), 'Reports');
+const AiAssistant = lazyNamed(() => import('./pages/AiAssistant.js'), 'AiAssistant');
 const Staff = lazyNamed(() => import('./pages/Staff.js'), 'Staff');
 
 // Marketplace Storefront Pages
@@ -179,6 +180,7 @@ export const App: React.FC = () => {
                       {/* Authenticated Shopkeeper Console Routes */}
                       <Route element={<Layout />}>
                         <Route path="/dashboard" element={<Dashboard />} />
+                        <Route path="/dashboard/ai-assistant" element={<AiAssistant />} />
                         <Route path="/settings" element={<Settings />} />
 
                         {/* POS, Sales & Online Orders */}

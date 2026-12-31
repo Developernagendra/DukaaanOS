@@ -128,9 +128,12 @@ export const MarketplaceCart: React.FC = () => {
                       <div className="w-14 h-14 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
                         {item.imageUrl ? (
                           <img
-                            src={resolveMediaUrl(item.imageUrl) || ''}
+                            src={resolveMediaUrl(item.imageUrl, { width: 120 }) || ''}
                             alt={item.name}
+                            width={56}
+                            height={56}
                             loading="lazy"
+                            decoding="async"
                             onError={(e) => {
                               (e.currentTarget as HTMLImageElement).style.display = 'none';
                             }}

@@ -2619,3 +2619,6 @@ InvoiceShareLogSchema.index({ shopId: 1, saleId: 1, createdAt: -1 });
 export const InvoiceShareLogModel: Model<IInvoiceShareLog> =
   mongoose.models.InvoiceShareLog ||
   mongoose.model<IInvoiceShareLog>('InvoiceShareLog', InvoiceShareLogSchema);
+
+// Re-export AI Dukaan Assistant models
+export * from './aiAssistant.js';

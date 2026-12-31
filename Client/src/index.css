@@ -301,6 +301,20 @@
     border-color: #334155;
     color: #F8FAFC;
   }
+  .dark .saas-input:focus {
+    border-color: #10B981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+  }
+  .dark .saas-card-interactive:hover {
+    border-color: #334155;
+    box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.45);
+  }
+  .dark ::-webkit-scrollbar-thumb {
+    background: #334155;
+  }
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background: #475569;
+  }
 }
 
 @layer utilities {

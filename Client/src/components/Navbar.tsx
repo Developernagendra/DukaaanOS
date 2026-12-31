@@ -16,6 +16,7 @@ import {
   Volume2,
   VolumeX,
   Power,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.js';
 import { useLanguage } from '../context/LanguageContext.js';
@@ -30,6 +31,7 @@ import { NotificationBell } from './notifications/NotificationBell.js';
 
 interface NavbarProps {
   onToggleMobileNav: () => void;
+  isMobileNavOpen?: boolean;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -37,6 +39,7 @@ interface NavbarProps {
 const ROUTE_TITLES: Record<string, { en: string; hi: string }> = {
   '/': { en: 'Dashboard', hi: 'डैशबोर्ड' },
   '/dashboard': { en: 'Dashboard', hi: 'डैशबोर्ड' },
+  '/dashboard/ai-assistant': { en: 'AI Dukaan Assistant', hi: 'AI दुकान असिस्टेंट' },
   '/pos': { en: 'Billing / POS', hi: 'बिलिंग काउंटर (POS)' },
   '/shop/orders': { en: 'Online Orders', hi: 'ऑनलाइन ऑर्डर' },
   '/sales': { en: 'Invoices', hi: 'बिल / Invoices' },
@@ -47,12 +50,16 @@ const ROUTE_TITLES: Record<string, { en: string; hi: string }> = {
   '/purchases': { en: 'Purchases', hi: 'खरीदारी (Purchases)' },
   '/suppliers': { en: 'Suppliers', hi: 'सप्लायर' },
   '/expenses': { en: 'Expenses', hi: 'खर्चे (Expenses)' },
+  '/payments': { en: 'Payments', hi: 'भुगतान (Payments)' },
+  '/offers': { en: 'Offers & Discounts', hi: 'ऑफ़र व कूपन' },
+  '/notifications': { en: 'Notifications', hi: 'सूचनाएं' },
+  '/subscription': { en: 'Subscription', hi: 'प्लान व बिलिंग' },
   '/reports': { en: 'Reports', hi: 'रिपोर्ट्स' },
   '/staff': { en: 'Team & Access', hi: 'टीम व स्टाफ' },
   '/settings': { en: 'Shop Settings', hi: 'दुकान सेटिंग्स' },
 };
 
-export const Navbar: React.FC<NavbarProps> = ({ onToggleMobileNav }) => {
+export const Navbar: React.FC<NavbarProps> = ({ onToggleMobileNav, isMobileNavOpen = false }) => {
   const { user, shops, activeShop, activeRole, logout, setActiveShopId, refreshUser } = useAuth();
   const { language, t } = useLanguage();
   const { theme, toggleTheme } = useTheme();
@@ -162,7 +169,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleMobileNav }) => {
     setQuickSearch('');
   };
 
-  const isNavHidden = useAutoHideNav(false);
+  const isNavHidden = useAutoHideNav(isMobileNavOpen);
 
   return (
     <header
@@ -180,7 +187,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleMobileNav }) => {
           type="button"
           onClick={onToggleMobileNav}
           className="md:hidden p-2 text-slate-600 dark:text-slate-300 hover:text-[#059669] hover:bg-[#D1FAE5]/40 dark:hover:bg-slate-800 rounded-xl transition-colors flex-shrink-0"
-          aria-label="Open navigation menu"
+          aria-label={isMobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={isMobileNavOpen}
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -286,6 +294,23 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleMobileNav }) => {
                 : 'CLOSED'}
             </span>
           </button>
+        )}
+
+        {/* Quick AI Dukaan Assistant Shortcut (desktop/tablet) */}
+        {activeRole && ['OWNER', 'MANAGER', 'REPORTS_VIEWER'].includes(activeRole) && (
+          <Link
+            to="/dashboard/ai-assistant"
+            title={language === 'hi' ? 'AI दुकान असिस्टेंट' : 'AI Dukaan Assistant'}
+            aria-label="Open AI Dukaan Assistant"
+            className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all shrink-0 ${
+              location.pathname === '/dashboard/ai-assistant'
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-emerald-600 dark:border-emerald-600'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200/90 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span className="hidden xl:inline">AI</span>
+          </Link>
         )}
 
         {/* Quick Order Alert Sound Toggle (desktop/tablet bar; mobile inside profile menu) */}

@@ -4,13 +4,32 @@ import { Navbar } from './Navbar.js';
 import { Sidebar } from './Sidebar.js';
 import { MobileBottomNav } from './navigation/MobileBottomNav.js';
 import { IncomingOrderAlertModal } from './orders/IncomingOrderAlertModal.js';
+import { AiAssistantFab } from './AiAssistantFab.js';
 import { useAuth } from '../context/AuthContext.js';
 
 export const Layout: React.FC = () => {
   const { user, shops, isLoading } = useAuth();
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dukaanos_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const location = useLocation();
+
+  const toggleCollapse = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('dukaanos_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Close mobile drawer when route changes
   React.useEffect(() => {
@@ -56,17 +75,18 @@ export const Layout: React.FC = () => {
       {/* Top Navigation Bar */}
       <Navbar
         onToggleMobileNav={() => setIsMobileNavOpen((prev) => !prev)}
+        isMobileNavOpen={isMobileNavOpen}
         isCollapsed={isCollapsed}
-        onToggleCollapse={() => setIsCollapsed((prev) => !prev)}
+        onToggleCollapse={toggleCollapse}
       />
 
-      <div className={`flex flex-1 relative ${isPos ? 'overflow-hidden' : 'overflow-x-clip'}`}>
-        {/* Responsive Deep Navy Sidebar */}
+      <div className={`flex flex-1 relative min-w-0 ${isPos ? 'overflow-hidden' : ''}`}>
+        {/* Responsive Deep Forest Emerald Sidebar */}
         <Sidebar
           isMobileOpen={isMobileNavOpen}
           onCloseMobile={() => setIsMobileNavOpen(false)}
           isCollapsed={isCollapsed}
-          onToggleCollapse={() => setIsCollapsed((prev) => !prev)}
+          onToggleCollapse={toggleCollapse}
         />
 
         {/* Main Content Area */}
@@ -86,6 +106,9 @@ export const Layout: React.FC = () => {
 
       {/* Persistent Swiggy-Style Incoming Order Alert Modal for Shopkeepers */}
       <IncomingOrderAlertModal />
+
+      {/* Floating AI Dukaan Assistant Button (hidden on POS & AI Assistant page) */}
+      <AiAssistantFab />
     </div>
   );
 };

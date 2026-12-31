@@ -211,7 +211,7 @@ export const MarketplaceProductDetail: React.FC = () => {
     )
   );
   const currentImgRaw = gallery[activeImageIdx] || null;
-  const currentImg = currentImgRaw && !brokenImages[currentImgRaw] ? resolveMediaUrl(currentImgRaw) : null;
+  const currentImg = currentImgRaw && !brokenImages[currentImgRaw] ? resolveMediaUrl(currentImgRaw, { width: 900 }) : null;
   const hasDiscount =
     typeof product.mrp === 'number' && product.mrp > product.sellingPrice && (product.discountPercent || 0) > 0;
   const activeVariantForBar = Array.isArray(product.variants)
@@ -302,7 +302,7 @@ export const MarketplaceProductDetail: React.FC = () => {
           {gallery.length > 1 && (
             <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
               {gallery.map((imgUrl, idx) => {
-                const resolvedThumb = !brokenImages[imgUrl] ? resolveMediaUrl(imgUrl) : null;
+                const resolvedThumb = !brokenImages[imgUrl] ? resolveMediaUrl(imgUrl, { width: 128 }) : null;
                 return (
                   <button
                     key={imgUrl + idx}

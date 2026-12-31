@@ -27,7 +27,7 @@ export const Card: React.FC<CardProps> = ({
 
   return (
     <div
-      className={`bg-white border border-[#E6E8F2]/90 rounded-2xl shadow-[0_1px_3px_rgba(21,27,53,0.03),0_8px_20px_-8px_rgba(21,27,53,0.03)] ${paddingStyles} ${interactiveStyle} ${className}`}
+      className={`bg-white dark:bg-slate-900 border border-[#E6E8F2]/90 dark:border-slate-800 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.03),0_8px_20px_-8px_rgba(15,23,42,0.03)] dark:shadow-none ${paddingStyles} ${interactiveStyle} ${className}`}
       {...props}
     >
       {children}
@@ -40,7 +40,7 @@ export const CardHeader: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   className = '',
   ...props
 }) => (
-  <div className={`pb-3.5 mb-3.5 border-b border-[#F1F3F9] ${className}`} {...props}>
+  <div className={`pb-3.5 mb-3.5 border-b border-[#F1F3F9] dark:border-slate-800 ${className}`} {...props}>
     {children}
   </div>
 );
@@ -50,7 +50,7 @@ export const CardTitle: React.FC<React.HTMLAttributes<HTMLHeadingElement>> = ({
   className = '',
   ...props
 }) => (
-  <h3 className={`text-base font-bold text-[#20243A] tracking-tight ${className}`} {...props}>
+  <h3 className={`text-base font-bold text-[#1E293B] dark:text-slate-100 tracking-tight ${className}`} {...props}>
     {children}
   </h3>
 );
@@ -60,7 +60,7 @@ export const CardDescription: React.FC<React.HTMLAttributes<HTMLParagraphElement
   className = '',
   ...props
 }) => (
-  <p className={`text-xs text-[#747B91] mt-0.5 leading-relaxed ${className}`} {...props}>
+  <p className={`text-xs text-[#64748B] dark:text-slate-400 mt-0.5 leading-relaxed ${className}`} {...props}>
     {children}
   </p>
 );

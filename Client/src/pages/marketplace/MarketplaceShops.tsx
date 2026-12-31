@@ -90,6 +90,15 @@ export const MarketplaceShops: React.FC = () => {
     fetchShops(page);
   }, [page, verifiedOnly, openOnly, fulfillment, sort, category, searchParams]);
 
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [filtersOpen]);
+
   const handleFilterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPage(1);
@@ -100,7 +109,6 @@ export const MarketplaceShops: React.FC = () => {
     if (pincode.trim()) next.set('pincode', pincode.trim());
     if (category && category !== 'ALL') next.set('category', category);
     setSearchParams(next);
-    fetchShops(1);
   };
 
   const resetFilters = () => {
@@ -209,7 +217,7 @@ export const MarketplaceShops: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 space-y-3.5 overflow-y-auto">
+            <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-600 dark:text-slate-300 block mb-1">City</label>

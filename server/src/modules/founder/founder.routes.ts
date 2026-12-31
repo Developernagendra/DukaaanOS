@@ -3,6 +3,8 @@ import { requireAuth } from '../../middleware/auth.js';
 import { authLimiter } from '../../middleware/rateLimiters.js';
 import { requireSuperAdmin } from './founder.middleware.js';
 import * as founderController from './founder.controller.js';
+import { getAdminAiUsageOverview } from '../aiAssistant/aiUsage.service.js';
+import { sendSuccess, sendError } from '../../utils/apiResponse.js';
 
 export const founderRouter = Router();
 
@@ -70,6 +72,17 @@ founderRouter.post('/payments', founderController.recordPlatformPayment);
 
 // Platform Business Analytics
 founderRouter.get('/analytics', founderController.getAnalytics);
+
+// AI Assistant Usage Monitoring (metrics only — never exposes shop transcripts)
+founderRouter.get('/ai-usage', async (req, res) => {
+  try {
+    const month = typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : undefined;
+    const data = await getAdminAiUsageOverview(month);
+    return sendSuccess(res, data, 'AI usage overview loaded');
+  } catch (err: any) {
+    return sendError(res, err.message || 'Failed to load AI usage overview', 500);
+  }
+});
 
 // Security Center & Audit Logs (Supports both /security/audit-logs and /security/logs)
 founderRouter.get('/security/audit-logs', founderController.getSecurityAuditLogs);

@@ -26,6 +26,7 @@ import {
   CreditCard,
   Tag,
   Crown,
+  Sparkles,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext.js';
 import { useAuth } from '../context/AuthContext.js';
@@ -86,20 +87,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const shopLogoSrc = !logoBroken ? resolveMediaUrl(activeShop?.logoUrl, { width: 96 }) : null;
 
+  // Reset broken-logo flag when switching shops
+  useEffect(() => {
+    setLogoBroken(false);
+  }, [activeShop?.logoUrl]);
+
+  // Close mobile drawer on Escape key and lock background body scroll
   useEffect(() => {
     if (!isMobileOpen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile();
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isMobileOpen]);
+  }, [isMobileOpen, onCloseMobile]);
 
   const navGroups: NavGroup[] = [
     {
       groupTitle: language === 'hi' ? 'मुख्य' : 'MAIN',
       items: [
         { to: '/dashboard', label: language === 'hi' ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard, perm: 'dashboard:view' },
+        { to: '/dashboard/ai-assistant', label: language === 'hi' ? 'AI दुकान असिस्टेंट' : 'AI Assistant', icon: Sparkles, perm: 'reports:view', badge: 'AI' },
         { to: '/pos', label: language === 'hi' ? 'बिलिंग / POS' : 'Billing / POS', icon: Receipt, highlight: true, perm: 'pos:create', badge: 'FAST' },
         { to: '/sales', label: language === 'hi' ? 'बिल / Invoices' : 'Invoices', icon: FileText, perm: 'sales:view' },
       ],
@@ -160,11 +173,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Sidebar Container: Deep Forest Emerald (#064E3B) */}
       <aside
+        aria-label="Shopkeeper navigation"
         className={`
-          fixed inset-y-0 left-0 z-[60] md:static md:z-auto
+          fixed inset-y-0 left-0 z-[60] md:sticky md:top-16 md:z-30
           ${isCollapsed ? 'md:w-[76px]' : 'md:w-[258px]'}
           w-[272px] max-w-[85vw] bg-gradient-to-b from-[#064E3B] via-[#064E3B] to-[#022C22] border-r border-emerald-800/60 text-emerald-50
-          flex flex-col flex-shrink-0 h-[100dvh] md:h-auto md:min-h-[calc(100dvh-4rem)]
+          flex flex-col flex-shrink-0 h-[100dvh] md:h-[calc(100dvh-4rem)]
           transform transition-all duration-200 ease-in-out select-none
           ${isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'}
         `}
@@ -205,7 +219,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Desktop Shop Identity Card */}
         {!isCollapsed && (
-          <div className="hidden md:flex items-center gap-3 mx-3 mt-4 p-3 rounded-2xl bg-white/10 border border-white/10">
+          <div className="hidden md:flex items-center gap-3 mx-3 mt-4 p-3 rounded-2xl bg-white/[0.07] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
             <div className="w-10 h-10 rounded-xl bg-[#D1FAE5] text-[#064E3B] flex items-center justify-center font-extrabold text-sm shrink-0 overflow-hidden shadow-xs">
               {shopLogoSrc ? (
                 <img
@@ -220,9 +234,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-extrabold text-white truncate">{activeShop?.name || 'My Dukaan'}</p>
-              <p className="text-[10px] text-[#D1FAE5]/85 truncate font-medium">
-                {user?.name || 'Shopkeeper'} • {activeRole || 'OWNER'}
-              </p>
+              <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                <p className="text-[10px] text-[#D1FAE5]/85 truncate font-medium">
+                  {user?.name || 'Shopkeeper'} • {activeRole || 'OWNER'}
+                </p>
+                {hasPermission(activeRole, 'settings:view') && (
+                  <NavLink
+                    to="/subscription"
+                    className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30 shrink-0 transition-colors"
+                  >
+                    Plan
+                  </NavLink>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -247,19 +271,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <NavLink
                       key={item.to}
                       to={item.to}
+                      end={item.to === '/dashboard'}
                       onClick={onCloseMobile}
                       title={isCollapsed ? item.label : undefined}
+                      aria-label={isCollapsed ? item.label : undefined}
                       className={({ isActive }) =>
                         `flex items-center rounded-xl text-xs font-semibold transition-all duration-150 group relative min-h-[44px] md:min-h-0 ${
                           isCollapsed ? 'justify-center p-2.5' : 'px-3 py-2.5 space-x-2.5'
                         } ${
                           isActive
                             ? item.highlight
-                              ? 'bg-[#059669] text-white shadow-md shadow-emerald-950/40'
-                              : 'bg-white/15 text-white shadow-xs'
+                              ? 'bg-[#059669] text-white shadow-md shadow-emerald-950/40 ring-1 ring-white/15'
+                              : 'bg-white/[0.14] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                             : item.highlight
                             ? 'text-[#D1FAE5] bg-[#059669]/30 hover:bg-[#059669]/45 border border-emerald-400/30'
-                            : 'text-emerald-100/80 hover:text-white hover:bg-white/10'
+                            : 'text-emerald-100/80 hover:text-white hover:bg-white/[0.08]'
                         }`
                       }
                     >
@@ -313,6 +339,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <>
               <NavLink
                 to="/marketplace/support"
+                onClick={onCloseMobile}
                 className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
               >
                 <span className="flex items-center gap-2">
@@ -334,8 +361,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
                 <ExternalLink className="w-3 h-3 text-white/80" />
               </a>
+              {activeShop?.id && (
+                <NavLink
+                  to={`/shop/${encodeURIComponent(activeShop.id)}`}
+                  onClick={onCloseMobile}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Store className="w-3.5 h-3.5 text-[#D1FAE5]" />
+                    <span>{language === 'hi' ? 'मेरी ऑनलाइन दुकान' : 'My Online Store'}</span>
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 text-emerald-200/70" />
+                </NavLink>
+              )}
               <NavLink
                 to="/marketplace"
+                onClick={onCloseMobile}
                 className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
               >
                 <span className="flex items-center gap-2">
