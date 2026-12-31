@@ -659,7 +659,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         className="border border-slate-200 hover:border-emerald-500 rounded-xl p-2 text-left bg-slate-50 hover:bg-emerald-50/40 transition-colors"
                       >
                         <div className="aspect-square bg-white rounded-lg overflow-hidden mb-1.5 flex items-center justify-center">
-                          <img src={resolveMediaUrl(lib.imageUrl) || ''} alt={lib.title} loading="lazy" decoding="async" className="w-full h-full object-contain p-1" />
+                          <img src={resolveMediaUrl(lib.imageUrl, { width: 200 }) || ''} alt={lib.title} loading="lazy" decoding="async" className="w-full h-full object-contain p-1" />
                         </div>
                         <p className="text-[11px] font-bold text-slate-800 truncate">{lib.title}</p>
                         <p className="text-[10px] text-slate-500 truncate">{lib.category}</p>

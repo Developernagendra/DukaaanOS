@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { apiRequest } from '../services/api.js';
 
 export interface User {
@@ -262,22 +262,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const currentMembership = shops.find((s) => s.shop.id === activeShop?.id);
   const activeRole = currentMembership ? currentMembership.role : null;
 
+  const authValue = useMemo(
+    () => ({
+      user,
+      shops,
+      activeShop,
+      activeRole,
+      isLoading,
+      login,
+      register,
+      logout,
+      setActiveShopId,
+      setAuthSession,
+      refreshUser: fetchCurrentUser,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [user, shops, activeShop, activeRole, isLoading]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        shops,
-        activeShop,
-        activeRole,
-        isLoading,
-        login,
-        register,
-        logout,
-        setActiveShopId,
-        setAuthSession,
-        refreshUser: fetchCurrentUser,
-      }}
-    >
+    <AuthContext.Provider value={authValue}>
       {children}
     </AuthContext.Provider>
   );

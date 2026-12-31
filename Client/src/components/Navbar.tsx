@@ -73,7 +73,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleMobileNav }) => {
     setLogoBroken(false);
   }, [activeShop?.logoUrl]);
 
-  const shopLogoSrc = !logoBroken ? resolveMediaUrl(activeShop?.logoUrl) : null;
+  const shopLogoSrc = !logoBroken ? resolveMediaUrl(activeShop?.logoUrl, { width: 96 }) : null;
   const canToggleShopStatus = activeRole === 'OWNER' || activeRole === 'MANAGER';
   const isShopOpen = activeShop?.isOpen !== false;
 

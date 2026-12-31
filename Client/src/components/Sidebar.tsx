@@ -84,7 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { pendingOrderCount } = useNotifications();
   const [logoBroken, setLogoBroken] = useState(false);
 
-  const shopLogoSrc = !logoBroken ? resolveMediaUrl(activeShop?.logoUrl) : null;
+  const shopLogoSrc = !logoBroken ? resolveMediaUrl(activeShop?.logoUrl, { width: 96 }) : null;
 
   useEffect(() => {
     if (!isMobileOpen) return;

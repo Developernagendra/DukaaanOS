@@ -1007,7 +1007,7 @@ export const Dashboard: React.FC = () => {
                         <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
                           {item.imageUrl ? (
                             <img
-                              src={resolveMediaUrl(item.imageUrl) || ''}
+                              src={resolveMediaUrl(item.imageUrl, { width: 96 }) || ''}
                               alt={item.name}
                               loading="lazy"
                               className="w-full h-full object-contain p-0.5"

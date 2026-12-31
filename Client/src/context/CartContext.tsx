@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from './AuthContext.js';
 import { apiRequest } from '../services/api.js';
 
@@ -116,11 +116,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setLoading(true);
     try {
-      // Sync any guest cart items first upon login
+      // Sync any guest cart items in parallel upon login
       if (guestItems.length > 0) {
-        for (const gi of guestItems) {
-          try {
-            await apiRequest('/marketplace/cart', {
+        await Promise.allSettled(
+          guestItems.map((gi) =>
+            apiRequest('/marketplace/cart', {
               method: 'PUT',
               body: JSON.stringify({
                 productId: gi.productId,
@@ -129,11 +129,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 size: gi.size || null,
                 colour: gi.colour || null,
               }),
-            });
-          } catch {
-            // Skip unavailable guest item
-          }
-        }
+            })
+          )
+        );
         writeGuestCart([]);
       }
 
@@ -242,19 +240,23 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setGrandSubtotal(res.grandSubtotal || 0);
   };
 
+  const cartValue = useMemo(
+    () => ({
+      items,
+      groups,
+      itemCount,
+      grandSubtotal,
+      loading,
+      refreshCart,
+      setItemQuantity,
+      clearCart,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, groups, itemCount, grandSubtotal, loading, refreshCart]
+  );
+
   return (
-    <CartContext.Provider
-      value={{
-        items,
-        groups,
-        itemCount,
-        grandSubtotal,
-        loading,
-        refreshCart,
-        setItemQuantity,
-        clearCart,
-      }}
-    >
+    <CartContext.Provider value={cartValue}>
       {children}
     </CartContext.Provider>
   );

@@ -313,7 +313,7 @@ export const IncomingOrderAlertModal: React.FC = () => {
             </h4>
             <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-900">
               {alert.items.map((it, idx) => {
-                const imgSrc = resolveMediaUrl(it.imageUrl);
+                const imgSrc = resolveMediaUrl(it.imageUrl, { width: 96 });
                 return (
                   <div key={`${it.productId}-${it.variantId || idx}`} className="p-2.5 sm:p-3 flex items-center gap-3">
                     <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0 overflow-hidden">

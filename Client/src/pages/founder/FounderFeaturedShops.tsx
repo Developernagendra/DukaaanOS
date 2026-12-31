@@ -237,7 +237,7 @@ export const FounderFeaturedShops: React.FC = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.featuredShops.map((shop, idx) => {
-              const logo = resolveMediaUrl(shop.logoUrl);
+              const logo = resolveMediaUrl(shop.logoUrl, { width: 120 });
               return (
                 <div
                   key={shop.id}
@@ -405,7 +405,7 @@ export const FounderFeaturedShops: React.FC = () => {
                 </tr>
               ) : (
                 (data?.shops || []).map((shop) => {
-                  const logo = resolveMediaUrl(shop.logoUrl);
+                  const logo = resolveMediaUrl(shop.logoUrl, { width: 120 });
                   const eligible = Boolean(shop.canFeature);
                   return (
                     <tr key={shop.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">

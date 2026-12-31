@@ -1,20 +1,12 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import enTranslations from '../locales/en/translation.json';
-import hiTranslations from '../locales/hi/translation.json';
 import enCommon from '../locales/en/common.json';
-import hiCommon from '../locales/hi/common.json';
 import enMarketplace from '../locales/en/marketplace.json';
-import hiMarketplace from '../locales/hi/marketplace.json';
 import enCustomer from '../locales/en/customer.json';
-import hiCustomer from '../locales/hi/customer.json';
 import enShopkeeper from '../locales/en/shopkeeper.json';
-import hiShopkeeper from '../locales/hi/shopkeeper.json';
 import enPos from '../locales/en/pos.json';
-import hiPos from '../locales/hi/pos.json';
 import enAdmin from '../locales/en/admin.json';
-import hiAdmin from '../locales/hi/admin.json';
 import enValidation from '../locales/en/validation.json';
-import hiValidation from '../locales/hi/validation.json';
 import { SUPPORT_CONFIG } from '../config/support.js';
 
 
@@ -333,26 +325,62 @@ function mergeNamespaces(
   return merged;
 }
 
-const nestedCatalogs: Record<Language, Record<string, unknown>> = {
-  en: mergeNamespaces(enTranslations as Record<string, unknown>, {
-    common: enCommon as Record<string, unknown>,
-    marketplace: enMarketplace as Record<string, unknown>,
-    customer: enCustomer as Record<string, unknown>,
-    shopkeeper: enShopkeeper as Record<string, unknown>,
-    pos: enPos as Record<string, unknown>,
-    admin: enAdmin as Record<string, unknown>,
-    validation: enValidation as Record<string, unknown>,
-  }),
-  hi: mergeNamespaces(hiTranslations as Record<string, unknown>, {
-    common: hiCommon as Record<string, unknown>,
-    marketplace: hiMarketplace as Record<string, unknown>,
-    customer: hiCustomer as Record<string, unknown>,
-    shopkeeper: hiShopkeeper as Record<string, unknown>,
-    pos: hiPos as Record<string, unknown>,
-    admin: hiAdmin as Record<string, unknown>,
-    validation: hiValidation as Record<string, unknown>,
-  }),
-};
+const enCatalog: Record<string, unknown> = mergeNamespaces(enTranslations as Record<string, unknown>, {
+  common: enCommon as Record<string, unknown>,
+  marketplace: enMarketplace as Record<string, unknown>,
+  customer: enCustomer as Record<string, unknown>,
+  shopkeeper: enShopkeeper as Record<string, unknown>,
+  pos: enPos as Record<string, unknown>,
+  admin: enAdmin as Record<string, unknown>,
+  validation: enValidation as Record<string, unknown>,
+});
+
+let cachedHiCatalog: Record<string, unknown> | null = null;
+let hiLoadPromise: Promise<Record<string, unknown>> | null = null;
+
+function loadHindiCatalog(): Promise<Record<string, unknown>> {
+  if (cachedHiCatalog) return Promise.resolve(cachedHiCatalog);
+  if (hiLoadPromise) return hiLoadPromise;
+
+  hiLoadPromise = Promise.all([
+    import('../locales/hi/translation.json'),
+    import('../locales/hi/common.json'),
+    import('../locales/hi/marketplace.json'),
+    import('../locales/hi/customer.json'),
+    import('../locales/hi/shopkeeper.json'),
+    import('../locales/hi/pos.json'),
+    import('../locales/hi/admin.json'),
+    import('../locales/hi/validation.json'),
+  ])
+    .then(([hiTr, hiCo, hiMa, hiCu, hiSh, hiPo, hiAd, hiVa]) => {
+      cachedHiCatalog = mergeNamespaces((hiTr.default || hiTr) as Record<string, unknown>, {
+        common: (hiCo.default || hiCo) as Record<string, unknown>,
+        marketplace: (hiMa.default || hiMa) as Record<string, unknown>,
+        customer: (hiCu.default || hiCu) as Record<string, unknown>,
+        shopkeeper: (hiSh.default || hiSh) as Record<string, unknown>,
+        pos: (hiPo.default || hiPo) as Record<string, unknown>,
+        admin: (hiAd.default || hiAd) as Record<string, unknown>,
+        validation: (hiVa.default || hiVa) as Record<string, unknown>,
+      });
+      return cachedHiCatalog;
+    })
+    .finally(() => {
+      hiLoadPromise = null;
+    });
+
+  return hiLoadPromise;
+}
+
+function ensureDevanagariFontLoaded(): void {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('dukaanos-devanagari-font')) return;
+  const link = document.createElement('link');
+  link.id = 'dukaanos-devanagari-font';
+  link.rel = 'stylesheet';
+  link.href =
+    'https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap';
+  document.head.appendChild(link);
+}
 
 const warnedMissingKeys = new Set<string>();
 
@@ -409,15 +437,24 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     return 'hi';
   });
+  const [hiCatalog, setHiCatalog] = useState<Record<string, unknown> | null>(cachedHiCatalog);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = language;
       document.documentElement.dataset.lang = language;
     }
-  }, [language]);
+    if (language === 'hi') {
+      ensureDevanagariFontLoaded();
+      if (!hiCatalog) {
+        loadHindiCatalog()
+          .then((loaded) => setHiCatalog(loaded))
+          .catch(() => {});
+      }
+    }
+  }, [language, hiCatalog]);
 
-  const setLanguage = (lang: Language) => {
+  const setLanguage = useCallback((lang: Language) => {
     setLanguageState(lang);
     try {
       localStorage.setItem('dukaanos_lang', lang);
@@ -428,12 +465,21 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       document.documentElement.lang = lang;
       document.documentElement.dataset.lang = lang;
     }
-  };
+    if (lang === 'hi') {
+      ensureDevanagariFontLoaded();
+      if (!cachedHiCatalog) {
+        loadHindiCatalog()
+          .then((loaded) => setHiCatalog(loaded))
+          .catch(() => {});
+      }
+    }
+  }, []);
 
   const locale: 'hi-IN' | 'en-IN' = language === 'hi' ? 'hi-IN' : 'en-IN';
+  const activeCatalog = language === 'hi' && hiCatalog ? hiCatalog : enCatalog;
 
-  const t = (key: string, vars?: Record<string, string | number>): string => {
-    const activeNested = getNestedValue(nestedCatalogs[language], key);
+  const t = useCallback((key: string, vars?: Record<string, string | number>): string => {
+    const activeNested = getNestedValue(activeCatalog, key);
     if (activeNested !== undefined) return interpolate(activeNested, vars);
 
     if (translations[key]?.[language]) {
@@ -442,30 +488,30 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     warnMissingKey(language, key);
 
-    const fallbackNested = getNestedValue(nestedCatalogs.en, key);
+    const fallbackNested = getNestedValue(enCatalog, key);
     if (fallbackNested !== undefined) return interpolate(fallbackNested, vars);
 
     if (translations[key]?.en) {
       return interpolate(translations[key].en, vars);
     }
     return key;
-  };
+  }, [activeCatalog, language]);
 
-  const tStatus = (code?: string | null): string => {
+  const tStatus = useCallback((code?: string | null): string => {
     if (!code) return '';
     const normalized = String(code).trim().toUpperCase().replace(/\s+/g, '_');
-    const resolved = getNestedValue(nestedCatalogs[language], `common.statuses.${normalized}`);
+    const resolved = getNestedValue(activeCatalog, `common.statuses.${normalized}`);
     if (resolved !== undefined) return resolved;
     return String(code).replace(/_/g, ' ');
-  };
+  }, [activeCatalog]);
 
-  const tPaymentMethod = (method?: string | null): string => {
+  const tPaymentMethod = useCallback((method?: string | null): string => {
     if (!method) return '';
     const normalized = String(method).trim().toUpperCase().replace(/\s+/g, '_');
-    const resolved = getNestedValue(nestedCatalogs[language], `common.paymentMethods.${normalized}`);
+    const resolved = getNestedValue(activeCatalog, `common.paymentMethods.${normalized}`);
     if (resolved !== undefined) return resolved;
     return String(method).replace(/_/g, ' ');
-  };
+  }, [activeCatalog]);
 
   const formatters = useMemo(() => {
     const formatCurrency = (amount: number, maximumFractionDigits = 2): string => {
@@ -495,20 +541,23 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { formatCurrency, formatNumber, formatDate };
   }, [locale]);
 
+  const contextValue = useMemo(
+    () => ({
+      language,
+      locale,
+      setLanguage,
+      t,
+      tStatus,
+      tPaymentMethod,
+      formatCurrency: formatters.formatCurrency,
+      formatNumber: formatters.formatNumber,
+      formatDate: formatters.formatDate,
+    }),
+    [language, locale, setLanguage, t, tStatus, tPaymentMethod, formatters]
+  );
+
   return (
-    <LanguageContext.Provider
-      value={{
-        language,
-        locale,
-        setLanguage,
-        t,
-        tStatus,
-        tPaymentMethod,
-        formatCurrency: formatters.formatCurrency,
-        formatNumber: formatters.formatNumber,
-        formatDate: formatters.formatDate,
-      }}
-    >
+    <LanguageContext.Provider value={contextValue}>
       {children}
     </LanguageContext.Provider>
   );

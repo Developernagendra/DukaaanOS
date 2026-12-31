@@ -12,6 +12,7 @@ export default defineConfig({
           'vendor-charts': ['recharts'],
           'vendor-motion': ['framer-motion'],
           'vendor-icons': ['lucide-react'],
+          'vendor-socket': ['socket.io-client'],
         },
       },
     },

@@ -199,16 +199,21 @@ async function computeMarketplaceHome() {
     isVerified: true,
   };
 
-  const [featuredShopsRaw, activeShopsCount, categoriesAgg, activeCoupons, activeShopsMinimal] =
+  const [featuredShopsRaw, categoriesAgg, citiesAgg, activeCoupons, activeShopsMinimal] =
     await Promise.all([
       ShopModel.find(featuredShopFilter)
         .sort({ featuredOrder: 1, featuredAt: -1, createdAt: -1 })
         .limit(10)
         .lean(),
-      ShopModel.countDocuments(activeShopFilter),
       ShopModel.aggregate([
         { $match: activeShopFilter },
         { $group: { _id: { $ifNull: ['$category', 'General Store'] }, count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+        { $limit: 12 },
+      ]),
+      ShopModel.aggregate([
+        { $match: { ...activeShopFilter, city: { $nin: [null, ''] } } },
+        { $group: { _id: '$city', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
         { $limit: 12 },
       ]),
@@ -225,6 +230,7 @@ async function computeMarketplaceHome() {
         .lean(),
     ]);
 
+  const activeShopsCount = activeShopsMinimal.length;
   const shopMap = new Map(activeShopsMinimal.map((s: any) => [s._id, s]));
   const activeShopIds = Array.from(shopMap.keys());
   const publicProductFilter = {
@@ -237,6 +243,7 @@ async function computeMarketplaceHome() {
 
   const [productsRaw, listedProductsCount] = await Promise.all([
     ProductModel.find(publicProductFilter)
+      .select('_id shopId name categoryId unit sellingPrice mrp currentStock imageUrl images isFeatured ratingAvg ratingCount variants createdAt')
       .sort({ isFeatured: -1, ratingAvg: -1, currentStock: -1, createdAt: -1 })
       .limit(12)
       .lean(),
@@ -248,13 +255,6 @@ async function computeMarketplaceHome() {
     ? await CategoryModel.find({ _id: { $in: catIds } }).select('_id name').lean()
     : [];
   const categoryMap = new Map(categories.map((c: any) => [c._id, c.name]));
-
-  const citiesAgg = await ShopModel.aggregate([
-    { $match: { ...activeShopFilter, city: { $nin: [null, ''] } } },
-    { $group: { _id: '$city', count: { $sum: 1 } } },
-    { $sort: { count: -1 } },
-    { $limit: 12 },
-  ]);
 
   const result = {
     stats: {

@@ -31,6 +31,7 @@ import { LanguageSwitcher } from '../ui/LanguageSwitcher.js';
 import { NotificationBell } from '../notifications/NotificationBell.js';
 import { apiRequest } from '../../services/api.js';
 import { formatReceiptCurrency } from '../../utils/format.js';
+import { resolveMediaUrl } from '../../utils/imageUtils.js';
 import { MobileBottomNav } from '../navigation/MobileBottomNav.js';
 import { Footer } from '../navigation/Footer.js';
 
@@ -410,9 +411,12 @@ export const MarketplaceLayout: React.FC = () => {
                               <div className="w-8 h-8 rounded-lg bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
                                 {prod.imageUrl ? (
                                   <img
-                                    src={prod.imageUrl.startsWith('/api/') && import.meta.env.VITE_API_URL ? `${String(import.meta.env.VITE_API_URL).replace(/\/+$/, '')}${prod.imageUrl}` : prod.imageUrl}
+                                    src={resolveMediaUrl(prod.imageUrl, { width: 80 }) || ''}
                                     alt={prod.name}
+                                    width={32}
+                                    height={32}
                                     loading="lazy"
+                                    decoding="async"
                                     onError={(e) => {
                                       (e.currentTarget as HTMLImageElement).style.display = 'none';
                                     }}
